@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "endfield",
+  "label": "终末地",
+  "variants": [
+    { "id": "endfield-light", "label": "终末地浅色", "class": "theme-endfield-light", "dark": false },
+    { "id": "endfield-dark", "label": "终末地深色", "class": "theme-endfield-dark", "dark": true }
+  ]
+}

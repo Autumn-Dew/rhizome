@@ -5,6 +5,33 @@ import { K_AUDIO_DEVICE } from '@/constants/storage-keys'
 // 模块级单例：MainLayout 与 SettingsPage 各自调用 useAudioDevice 时共享选中设备状态，
 // 避免两个实例的 selectedId 不同步导致热插拔误判
 const selectedId = ref(localStorage.getItem(K_AUDIO_DEVICE) || '')
+const pendingOutputs = new WeakMap()
+
+export function pendingMusicOutput(audio) {
+  return pendingOutputs.get(audio)
+}
+
+export function routeMusicOutput(audio, id) {
+  if (!audio?.setSinkId) return Promise.resolve(false)
+  const previous = pendingOutputs.get(audio) ?? Promise.resolve()
+  const pending = previous.then(async () => {
+    if (audio.sinkId === id) return true
+    try {
+      await audio.setSinkId(id)
+      return true
+    } catch (error) {
+      console.warn('[audio] 无法切换音频输出', error)
+      if (id && audio.sinkId !== '') {
+        try { await audio.setSinkId('') } catch {}
+      }
+      return false
+    }
+  }).finally(() => {
+    if (pendingOutputs.get(audio) === pending) pendingOutputs.delete(audio)
+  })
+  pendingOutputs.set(audio, pending)
+  return pending
+}
 
 export function useAudioDevice() {
   const devices = ref([])
@@ -26,27 +53,8 @@ export function useAudioDevice() {
     localStorage.setItem(K_AUDIO_DEVICE, deviceId || '')
   }
 
-  // 将选中设备应用到 audio 元素；返回 true=已切换，false=设备不存在已回退默认
-  async function applyTo(audio) {
-    if (!audio || !audio.setSinkId) return false
-    const id = selectedId.value
-    if (!id) {
-      try { await audio.setSinkId('') } catch {}
-      return true
-    }
-    const exists = devices.value.some(d => d.deviceId === id)
-    if (!exists) {
-      // 设备已拔出，回退默认
-      select('')
-      try { await audio.setSinkId('') } catch {}
-      return false
-    }
-    try {
-      await audio.setSinkId(id)
-      return true
-    } catch {
-      return false
-    }
+  function applyTo(audio) {
+    return routeMusicOutput(audio, selectedId.value)
   }
 
   // 热插拔同步：
@@ -62,13 +70,13 @@ export function useAudioDevice() {
       for (const id of currentIds) {
         if (!knownIds.has(id)) {
           select(id)
-          if (audio?.setSinkId) audio.setSinkId(id).catch(() => {})
+          void routeMusicOutput(audio, id)
         }
       }
       for (const id of knownIds) {
         if (!currentIds.has(id) && selectedId.value === id) {
           select('')
-          if (audio?.setSinkId) audio.setSinkId('').catch(() => {})
+          void routeMusicOutput(audio, '')
         }
       }
     }

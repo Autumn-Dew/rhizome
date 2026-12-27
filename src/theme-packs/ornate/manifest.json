@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "ornate",
+  "label": "白银",
+  "variants": [
+    { "id": "ornate-light", "label": "白银浅色", "class": "theme-white", "dark": false },
+    { "id": "ornate-dark", "label": "白银深色", "class": "theme-dark", "dark": true }
+  ]
+}

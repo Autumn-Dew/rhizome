@@ -2,10 +2,13 @@
 <template>
   <Teleport to="body">
     <div v-if="visible" class="rc-select-modal" @click.self="handleClose">
-      <div class="rc-select-drawer" :class="[position]" :style="{ maxHeight: maxHeight }">
+      <div ref="drawerRef" class="rc-select-drawer" :class="[position, { 'compact-drawer': compact, 'half-drawer': halfWidth }]"
+           :style="{ maxHeight }" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1"
+           @keydown.esc.stop.prevent="handleClose">
+        <ThemeFlow class="drawer-flow" />
         <div class="rc-select-header">
           <h3>{{ title }} <span v-if="showCount">({{ items.length }})</span></h3>
-          <button class="rc-close-btn" @click="handleClose">✕</button>
+          <button class="rc-close-btn" type="button" aria-label="关闭" @click="handleClose">✕</button>
         </div>
 
         <div class="rc-select-search" v-if="searchable">
@@ -18,12 +21,16 @@
         </div>
 
         <div class="rc-select-body" ref="bodyRef">
+          <slot name="body">
           <div
               v-for="(item, index) in filteredItems"
               :key="getItemKey(item, index)"
               class="rc-select-item"
-              :class="{ active: isActive(item) }"
+              :class="{ active: selectable && isActive(item), 'read-only': !selectable }"
+              :tabindex="selectable ? 0 : undefined"
               @click="handleSelect(item)"
+              @keydown.enter.self="handleSelect(item)"
+              @keydown.space.self.prevent="handleSelect(item)"
           >
             <div class="rc-item-index" v-if="showIndex">{{ index + 1 }}</div>
             <div class="rc-item-content">
@@ -34,7 +41,8 @@
                 </div>
               </slot>
             </div>
-            <div class="rc-item-extra" v-if="getItemExtra(item)">
+            <div class="rc-item-extra" :class="{ 'rc-item-custom-extra': $slots['item-extra'] }"
+                 v-if="$slots['item-extra'] || getItemExtra(item)">
               <slot name="item-extra" :item="item" :index="index">
                 <span class="rc-item-time">{{ getItemExtra(item) }}</span>
               </slot>
@@ -44,6 +52,7 @@
           <div v-if="filteredItems.length === 0" class="rc-select-empty">
             {{ emptyText }}
           </div>
+          </slot>
         </div>
 
         <div class="rc-select-footer" v-if="showFooter">
@@ -58,8 +67,12 @@
 
 <script setup>
 import { computed, ref, watch, nextTick } from 'vue'
+import ThemeFlow from '@/components/player/ThemeFlow.vue'
 
 const props = defineProps({
+  compact: Boolean,
+  halfWidth: Boolean,
+  selectable: { type: Boolean, default: true },
   visible: {
     type: Boolean,
     default: false
@@ -147,14 +160,19 @@ const emit = defineEmits(['update:visible', 'update:modelValue', 'select', 'conf
 const searchText = ref('')
 const selectedValue = ref(props.modelValue)
 const bodyRef = ref(null)
+const drawerRef = ref(null)
+let returnFocus
 
 // 自动滚动到当前播放歌曲
 watch(() => props.visible, async (v) => {
   if (v) {
+    returnFocus = document.activeElement
     await nextTick()
+    drawerRef.value?.focus({ preventScroll: true })
     const el = bodyRef.value?.querySelector('.rc-select-item.active')
     if (el) el.scrollIntoView({ block: 'center' })
   }
+  else if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
 })
 
 // 监听外部modelValue变化
@@ -213,6 +231,7 @@ const isActive = (item) => {
 }
 
 const handleSelect = (item) => {
+  if (!props.selectable) return
   if (props.multiple) {
     let newValue = Array.isArray(selectedValue.value) ? [...selectedValue.value] : []
     const key = getItemKey(item)
@@ -261,6 +280,7 @@ const handleClose = () => {
 }
 
 .rc-select-drawer {
+  position: relative;
   width: 100%;
   background: var(--bg-primary);
   color: var(--text-primary);
@@ -269,12 +289,18 @@ const handleClose = () => {
   display: flex;
   flex-direction: column;
 }
+.drawer-flow { --flow-time: 300ms; opacity: 0.52; }
 
 .rc-select-drawer.center {
   border-radius: 0;
   margin: auto;
   animation: mt-fade-in var(--motion-duration-slow) var(--motion-easing-ease) forwards;
 }
+.rc-select-drawer.center.compact-drawer {
+  width: min(560px, calc(100vw - 32px));
+  border: 1px solid var(--skin-edge, var(--border-color));
+}
+.rc-select-drawer:focus { outline: none; }
 
 .rc-select-drawer.right {
   max-width: 400px;
@@ -285,6 +311,21 @@ const handleClose = () => {
   border-left: 2px solid var(--border-color);
   animation: mt-slide-right var(--motion-duration-slow) var(--motion-easing-ease) forwards;
 }
+.rc-select-drawer.right.half-drawer {
+  width: 50%;
+  max-width: none;
+  box-sizing: border-box;
+  animation: mt-slide-right min(320ms, var(--motion-duration-normal, 260ms)) var(--motion-easing-enter) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-select-drawer.right.half-drawer { animation: none; }
+}
+.half-drawer .rc-select-header,
+.half-drawer .rc-select-search,
+.half-drawer .rc-select-footer { flex: 0 0 auto; padding: 9px 14px; }
+.half-drawer .rc-select-body { min-height: 0; max-height: none; }
+.half-drawer .rc-select-item { gap: 8px; padding: 7px 14px; }
+.half-drawer .rc-item-index { width: 20px; font-size: 10px; flex: 0 0 20px; }
 
 .rc-select-header {
   padding: 14px 20px;
@@ -343,10 +384,11 @@ const handleClose = () => {
   transition: background var(--motion-duration-normal);
 }
 
-.rc-select-item:hover {
+.rc-select-item:not(.read-only):is(:hover, :focus-visible) {
   background: var(--btn-hover-bg);
   color: var(--btn-hover-text);
 }
+.rc-select-item.read-only { cursor: default; }
 
 .rc-select-item.active {
   background: var(--btn-hover-bg);
@@ -389,6 +431,7 @@ const handleClose = () => {
   min-width: 40px;
   text-align: right;
 }
+.rc-item-custom-extra { opacity: 1; flex: 0 0 auto; }
 
 .rc-select-empty {
   padding: 40px;
@@ -401,6 +444,9 @@ const handleClose = () => {
   border-top: 1px solid var(--border-color);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .rc-confirm-btn {
@@ -423,10 +469,9 @@ const handleClose = () => {
    mask/text-align/letter-spacing，classic 行为不变。
    ══════════════════════════════════════════════════════════════ */
 
-html[data-motion="ornate"] .rc-select-drawer { position: relative; }
 
 /* ── 面板：蕾丝内衬 ── */
-html[data-motion="ornate"] .rc-select-drawer::before {
+html[data-theme^="ornate-"] .rc-select-drawer::before {
   content: '';
   position: absolute; inset: 5px;
   pointer-events: none;
@@ -439,7 +484,6 @@ html[data-motion="ornate"] .rc-select-drawer::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
   opacity: 0.4;
-  animation: sel-lace 8s linear infinite;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
 @keyframes sel-lace {
@@ -448,7 +492,7 @@ html[data-motion="ornate"] .rc-select-drawer::before {
 }
 
 /* ── 面板：四角蝙蝠（闪烁 + 偶发变红） ── */
-html[data-motion="ornate"] .rc-select-drawer::after {
+html[data-theme^="ornate-"] .rc-select-drawer::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -465,26 +509,25 @@ html[data-motion="ornate"] .rc-select-drawer::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 16px 16px no-repeat;
   opacity: 0.65;
   transform: scale(1);
-  animation: sel-bat 5s ease-in-out infinite;
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
     transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
 }
 @keyframes sel-bat {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
 /* ── 标题居中 ── */
-html[data-motion="ornate"] .rc-select-header h3 { text-align: center; letter-spacing: 2px; }
+html[data-theme^="ornate-"] .rc-select-header h3 { text-align: center; letter-spacing: 2px; }
 
 /* ── 按钮：四边 currentColor 延展 ── */
-html[data-motion="ornate"] .rc-confirm-btn,
-html[data-motion="ornate"] .rc-close-btn { position: relative; }
-html[data-motion="ornate"] .rc-confirm-btn::before,
-html[data-motion="ornate"] .rc-close-btn::before {
+html[data-theme^="ornate-"] .rc-confirm-btn,
+html[data-theme^="ornate-"] .rc-close-btn { position: relative; }
+html[data-theme^="ornate-"] .rc-confirm-btn::before,
+html[data-theme^="ornate-"] .rc-close-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -500,8 +543,8 @@ html[data-motion="ornate"] .rc-close-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .rc-confirm-btn:hover::before,
-html[data-motion="ornate"] .rc-close-btn:hover::before {
+html[data-theme^="ornate-"] .rc-confirm-btn:hover::before,
+html[data-theme^="ornate-"] .rc-close-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

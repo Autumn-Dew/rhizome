@@ -1,14 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { parseLRC } from '../lrc.cjs'
+import { decodeLyricText, parseLRC } from '../lrc.cjs'
 
-// parseLRC 行为锚点（自 electron/preload.js 原样迁出至 electron/lib/lrc.cjs，勿改实现）
-// 断言以迁出时的实际行为为准（含"怪癖"），不做任何"改进"：
-//   怪癖 1：时间戳正则的分数段要求 \d{2,3} 位，单个小数位（如 [00:01.5]）整行不匹配 → 该行被丢弃
-//   怪癖 2：多时间戳行只解析第一个时间戳；replace 受 ^ 锚定只去掉行首第一个匹配，
-//           剩余 '[..]' 原样留在 text 中
+describe('decodeLyricText', () => {
+    it('decodes a legacy GBK sidecar without changing its timestamps', () => {
+        const bytes = Buffer.concat([Buffer.from('[00:01.25]'), Buffer.from([0xce, 0xd2, 0xb0, 0xae, 0xd2, 0xf4, 0xc0, 0xd6])])
+        expect(parseLRC(decodeLyricText(bytes))).toEqual([{ time: 1.25, text: '我爱音乐' }])
+    })
+
+    it('preserves UTF-8 and handles BOM-marked UTF-16 in either byte order', () => {
+        const utf8 = Buffer.from('\ufeff[00:00]夜空')
+        const utf16 = Buffer.from('\ufeff[00:00]夜空', 'utf16le')
+        for (const bytes of [utf8, utf16, Buffer.from(utf16).swap16()]) {
+            expect(decodeLyricText(bytes)).toBe('[00:00]夜空')
+        }
+    })
+})
+
 describe('parseLRC — 基本解析', () => {
-    it('规格原输入：[00:01.5]（单小数位）整行不匹配，仅保留 [00:03] 行', () => {
+    it('单小数位也是有效的时间戳', () => {
         expect(parseLRC('[00:01.5]hello\n[00:03]world')).toEqual([
+            { time: 1.5, text: 'hello' },
             { time: 3, text: 'world' },
         ])
     })
@@ -34,6 +45,12 @@ describe('parseLRC — 毫秒段位数', () => {
 })
 
 describe('parseLRC — offset 标签', () => {
+    it('文件末尾声明的偏移也作用于此前所有歌词', () => {
+        expect(parseLRC('[00:01]a\n[00:03]b\n[offset:+500]')).toEqual([
+            { time: 1.5, text: 'a' },
+            { time: 3.5, text: 'b' },
+        ])
+    })
     it('正 offset：[offset:+500] → time +0.5', () => {
         expect(parseLRC('[offset:+500]\n[00:01]a')).toEqual([{ time: 1.5, text: 'a' }])
     })
@@ -60,8 +77,11 @@ describe('parseLRC — 行过滤', () => {
     it('未匹配行忽略：纯文本行 → []', () => {
         expect(parseLRC('plain text line')).toEqual([])
     })
-    it('多时间戳行：只取第一个时间戳，行首之后的 [00:05] 留在 text 中（实际行为）', () => {
-        expect(parseLRC('[00:01][00:05]duet')).toEqual([{ time: 1, text: '[00:05]duet' }])
+    it('多时间戳行在每个时间点显示同一行歌词', () => {
+        expect(parseLRC('[00:01][00:05]duet')).toEqual([
+            { time: 1, text: 'duet' },
+            { time: 5, text: 'duet' },
+        ])
     })
 })
 

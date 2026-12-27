@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { checkAndGenerateAuto } from '@/composables/useWeeklyPlaylists'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { autoPlaylistRevision, checkAndGenerateAuto } from '@/composables/useWeeklyPlaylists'
+import { PERIODS, PERIOD_META, getPeriodKey } from '@/utils/auto-playlists'
 import {
   K_WEEKLY_PLAYLISTS, K_WEEKLY_ENABLED, K_LOCAL_PLAYLISTS, K_PLAYLIST_SONGS,
   K_PLAY_HISTORY_FULL, K_PLAY_COUNT_REAL,
@@ -109,5 +110,56 @@ describe('升级兼容：自动歌单读取 1.0.82 旧值', () => {
     const songs = JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS))
     const weeklyTop = songs[Object.keys(songs).find(k => k.startsWith('__weekly_top__'))]
     expect(weeklyTop.length).toBe(30)
+  })
+})
+
+describe('自动歌单按当前曲库和播放记录更新', () => {
+  const now = new Date(2026, 8, 9, 12)
+  beforeEach(() => {
+    localStorage.clear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    localStorage.setItem(K_WEEKLY_ENABLED, 'true')
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('先生成发现，之后有播放时为三个周期补上最爱，再更新排序', () => {
+    checkAndGenerateAuto(SONG_LIST)
+    const topPaths = period => JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS))[PERIOD_META[period].topPrefix + getPeriodKey(period, now)]
+    expect(topPaths('weekly')).toBeUndefined()
+
+    localStorage.setItem(K_PLAY_HISTORY_FULL, JSON.stringify([{ path: 'a.mp3', playAt: now.getTime() }]))
+    checkAndGenerateAuto(SONG_LIST)
+    for (const period of PERIODS) expect(topPaths(period)).toEqual(['a.mp3'])
+
+    const history = ['a.mp3', 'b.mp3', 'b.mp3'].map(path => ({ path, playAt: now.getTime() }))
+    localStorage.setItem(K_PLAY_HISTORY_FULL, JSON.stringify(history))
+    checkAndGenerateAuto(SONG_LIST)
+    for (const period of PERIODS) expect(topPaths(period)).toEqual(['b.mp3', 'a.mp3'])
+  })
+
+  it('排除失效和重复歌曲，忽略未来播放，发现优先真正没听过的歌', () => {
+    localStorage.setItem(K_PLAY_HISTORY_FULL, JSON.stringify([
+      { path: 'a.mp3', playAt: now.getTime() },
+      { path: 'b.mp3', playAt: now.getTime() + 60000 },
+      { path: 'c.mp3', playAt: now.getTime() },
+    ]))
+    const songs = [SONG_LIST[0], SONG_LIST[0], SONG_LIST[1], { ...SONG_LIST[2], exists: false }]
+    checkAndGenerateAuto(songs)
+    const map = JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS))
+    expect(map['__weekly_top__' + getPeriodKey('weekly', now)]).toEqual(['a.mp3'])
+    expect(map['__weekly_discovery__' + getPeriodKey('weekly', now)]).toEqual(['b.mp3', 'a.mp3'])
+  })
+
+  it('列表内容未变就不重写，普通歌单和永久保存的副本不参与清理', () => {
+    const saved = { localId: 'pl_saved', title: '永久保存', isAuto: false }
+    localStorage.setItem(K_LOCAL_PLAYLISTS, JSON.stringify([saved]))
+    localStorage.setItem(K_PLAYLIST_SONGS, JSON.stringify({ pl_saved: ['b.mp3'] }))
+    checkAndGenerateAuto(SONG_LIST)
+    const revision = autoPlaylistRevision.value
+    expect(checkAndGenerateAuto(SONG_LIST)).toBe(false)
+    expect(autoPlaylistRevision.value).toBe(revision)
+    expect(JSON.parse(localStorage.getItem(K_LOCAL_PLAYLISTS))).toContainEqual(saved)
+    expect(JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS)).pl_saved).toEqual(['b.mp3'])
   })
 })

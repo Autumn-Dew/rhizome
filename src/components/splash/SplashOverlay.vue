@@ -1,30 +1,30 @@
 ﻿<template>
   <div v-if="visible" class="ss-root" :class="[themeClass, { 'ss-dismissing': dismissing }]" @click.stop="startDismiss" @mousedown.prevent @contextmenu.prevent>
-    <!-- �ĽǱ߿� -->
+    <!-- 四角边框 -->
     <div class="ss-bracket bracket-tl"></div>
     <div class="ss-bracket bracket-tr"></div>
     <div class="ss-bracket bracket-bl"></div>
     <div class="ss-bracket bracket-br"></div>
 
-    <!-- �Խ����� -->
+    <!-- 对角锁链 -->
     <div class="ss-chain chain-tl"></div>
     <div class="ss-chain chain-tr"></div>
     <div class="ss-chain chain-bl"></div>
     <div class="ss-chain chain-br"></div>
 
-    <!-- ���е����� -->
+    <!-- 四边锁链 -->
     <div class="ss-chain2 chain2-top"></div>
     <div class="ss-chain2 chain2-bottom"></div>
     <div class="ss-chain2 chain2-left"></div>
     <div class="ss-chain2 chain2-right"></div>
 
-    <!-- �������� -->
+    <!-- 四角火花 -->
     <div class="ss-spark spark-tl"></div>
     <div class="ss-spark spark-tr"></div>
     <div class="ss-spark spark-bl"></div>
     <div class="ss-spark spark-br"></div>
 
-    <!-- ������� -->
+    <!-- 四角余烬 -->
     <div class="ss-ember ember-tl-1"></div>
     <div class="ss-ember ember-tl-2"></div>
     <div class="ss-ember ember-tr-1"></div>
@@ -34,12 +34,12 @@
     <div class="ss-ember ember-br-1"></div>
     <div class="ss-ember ember-br-2"></div>
 
-    <!-- ������� -->
+    <!-- 放射符文 -->
     <div class="ss-spoke-wrap">
       <div class="ss-spoke" v-for="r in runes" :key="r.ang" :style="{ '--ang': r.ang, '--d': r.d, '--rune': `'${r.char}'` }"></div>
     </div>
 
-    <!-- ���ķ��� -->
+    <!-- 中心法阵 -->
     <div class="ss-core-star s1"></div>
     <div class="ss-core-star s2"></div>
     <div class="ss-core-circle"></div>
@@ -51,7 +51,7 @@
     </div>
     <div class="ss-core-node" v-for="n in nodes8" :key="n.key" :style="{ top: n.top, left: n.left, '--d': n.d }"></div>
 
-    <!-- ���⻷ -->
+    <!-- 同心光环 -->
     <div class="ss-ring ring-1"></div>
     <div class="ss-ring ring-2"></div>
     <div class="ss-ring ring-3"></div>
@@ -70,7 +70,7 @@
     <!-- Logo -->
     <div class="ss-logo-wrap">
       <div class="ss-logo">Rhizome</div>
-      <div class="ss-sub">��Լ�ı������ֲ�����</div>
+      <div class="ss-sub">简约的本地音乐播放器</div>
     </div>
   </div>
 </template>

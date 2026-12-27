@@ -1,10 +1,11 @@
-// 自动歌单：周 / 月 / 年三种周期独立生成
-// - 每种周期各生成「最爱」（周期内播放 top10）与「发现」（未播放优先）两类歌单
-// - 三种周期前缀互不相同、清理逻辑各自独立（互不干扰）
-// - 每种周期各自保留最近 4 期；更早的会被新一期覆盖/清理
-// - 用户「永久保存」的自动歌单会转为普通歌单（localId 不再带周期前缀），天然脱离自动系统
-import { K_WEEKLY_PLAYLISTS, K_WEEKLY_ENABLED, K_LOCAL_PLAYLISTS, K_PLAYLIST_SONGS, K_PLAY_HISTORY_FULL, K_PLAY_COUNT_REAL } from '@/constants/storage-keys'
-import { PERIODS, getPeriodKey, getPeriodRangeStart, PERIOD_META } from '@/utils/auto-playlists'
+// 周、月、年各保留当前一期。永久保存的普通歌单不参与更新。
+import { ref } from 'vue'
+import { K_WEEKLY_PLAYLISTS, K_WEEKLY_ENABLED, K_LOCAL_PLAYLISTS, K_PLAYLIST_SONGS, K_PLAY_COUNT_REAL } from '@/constants/storage-keys'
+import { PERIODS, getPeriodKey, PERIOD_META, buildDiscoveryLists } from '@/utils/auto-playlists'
+import { countPlaysSince, getPlayHistory, getReportRangeStart } from '@/utils/report'
+
+const AUTO_LIMIT = 30
+export const autoPlaylistRevision = ref(0)
 
 export function isWeeklyEnabled() {
   return localStorage.getItem(K_WEEKLY_ENABLED) === 'true'
@@ -14,107 +15,104 @@ export function setWeeklyEnabled(val) {
   localStorage.setItem(K_WEEKLY_ENABLED, String(!!val))
 }
 
-// 每类自动歌单的歌曲数量上限
-const AUTO_LIMIT = 30
+function readOptionalMap(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key))
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  } catch {}
+  return {}
+}
 
-// 生成单个周期的自动歌单；force=true 时强制重新生成（覆盖旧一期）
-function generateForPeriod(songList, period, force = false) {
+function samePaths(existing, expected) {
+  return Array.isArray(existing) && existing.length === expected.length &&
+    expected.every((path, index) => path === existing[index])
+}
+
+function reconcilePeriod(playlists, songsMap, genMeta, period, key, top, discovery, now, force) {
   const meta = PERIOD_META[period]
-  const key = getPeriodKey(period)
-
-  const genMeta = JSON.parse(localStorage.getItem(K_WEEKLY_PLAYLISTS) || '{}')
-  const existing = JSON.parse(localStorage.getItem(K_LOCAL_PLAYLISTS) || '[]')
-  const hasTop = existing.some(p => p.localId === meta.topPrefix + key)
-  const hasDisc = existing.some(p => p.localId === meta.discPrefix + key)
-  if (!force && genMeta[period] === key && (hasTop || hasDisc)) return null
-
-  const history = JSON.parse(localStorage.getItem(K_PLAY_HISTORY_FULL) || '[]')
-  const countMap = JSON.parse(localStorage.getItem(K_PLAY_COUNT_REAL) || '{}')
-  const start = getPeriodRangeStart(period)
-
-  // 该周期内播放次数
-  const periodPlays = {}
-  history.forEach(h => {
-    if (h && h.path && typeof h.playAt === 'number' && h.playAt >= start) {
-      periodPlays[h.path] = (periodPlays[h.path] || 0) + 1
-    }
-  })
-
-  const playedPaths = new Set(Object.keys(countMap))
-
-  const top = songList
-    .map(s => ({ path: s.path, p: periodPlays[s.path] || 0 }))
-    .filter(s => s.p > 0)
-    .sort((a, b) => b.p - a.p)
-    .slice(0, AUTO_LIMIT)
-    .map(s => s.path)
-
-  const neverPlayed = songList.filter(s => !playedPaths.has(s.path))
-  const leastPlayed = songList
-    .filter(s => playedPaths.has(s.path))
-    .sort((a, b) => (countMap[a.path] || 0) - (countMap[b.path] || 0))
-  const discovery = [...neverPlayed, ...leastPlayed].slice(0, AUTO_LIMIT).map(s => s.path)
-
-  const playlists = JSON.parse(localStorage.getItem(K_LOCAL_PLAYLISTS) || '[]')
-  const songsMap = JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS) || '{}')
-
-  // 移除该周期的旧一期（仅本周期前缀），其它周期/普通歌单不受影响
-  // 注意：手建歌单的 localId 是数字（MyPlaylist 用 Date.now()），必须先转成字符串再判断
-  const others = playlists.filter(p => {
-    const id = String(p?.localId ?? '')
-    return !id.startsWith(meta.topPrefix) && !id.startsWith(meta.discPrefix)
-  })
-
-  const now = Date.now()
-  if (top.length) {
-    others.push({ localId: meta.topPrefix + key, title: `${meta.topTitle} · ${key}`, intro: meta.topIntro, isAuto: true, createdAt: now })
-    songsMap[meta.topPrefix + key] = top
+  const belongsToPeriod = id => {
+    const value = String(id ?? '')
+    return value.startsWith(meta.topPrefix) || value.startsWith(meta.discPrefix)
   }
-  if (discovery.length) {
-    others.push({ localId: meta.discPrefix + key, title: `${meta.discTitle} · ${key}`, intro: meta.discIntro, isAuto: true, createdAt: now })
-    songsMap[meta.discPrefix + key] = discovery
-  }
+  const previous = playlists.filter(item => belongsToPeriod(item?.localId))
+  const expected = [
+    { localId: meta.topPrefix + key, title: meta.topTitle, intro: meta.topIntro, paths: top },
+    { localId: meta.discPrefix + key, title: meta.discTitle, intro: meta.discIntro, paths: discovery },
+  ].filter(item => item.paths.length)
+  const periodIds = Object.keys(songsMap).filter(belongsToPeriod)
+  const unchanged = (expected.length ? genMeta[period] === key : !Object.hasOwn(genMeta, period)) &&
+    previous.length === expected.length && periodIds.length === expected.length &&
+    expected.every(item => previous.some(old => old.localId === item.localId &&
+      old.title === `${item.title} · ${key}` && old.intro === item.intro) &&
+      samePaths(songsMap[item.localId], item.paths))
+  if (unchanged && (!force || !expected.length)) return playlists
 
-  // 清理该周期可能残留的旧歌曲数据（单期覆盖）
-  Object.keys(songsMap).forEach(id => {
-    if (id.startsWith(meta.topPrefix) || id.startsWith(meta.discPrefix)) {
-      if (id !== meta.topPrefix + key && id !== meta.discPrefix + key) delete songsMap[id]
-    }
-  })
+  for (const id of periodIds) delete songsMap[id]
+  if (expected.length) genMeta[period] = key
+  else delete genMeta[period]
 
-  localStorage.setItem(K_LOCAL_PLAYLISTS, JSON.stringify(others))
-  localStorage.setItem(K_PLAYLIST_SONGS, JSON.stringify(songsMap))
-  // 仅当本期确实生成了至少一个歌单时才记录「已生成」；
-  // 否则不写 genMeta，使下次启动（列表就绪后）仍会重试生成
-  if (top.length || discovery.length) {
-    genMeta[period] = key
-    localStorage.setItem(K_WEEKLY_PLAYLISTS, JSON.stringify(genMeta))
-  }
-  return true
+  return [
+    ...playlists.filter(item => !belongsToPeriod(item?.localId)),
+    ...expected.map(({ localId, title, intro, paths }) => {
+      songsMap[localId] = paths
+      const old = previous.find(item => item.localId === localId)
+      return { ...old, localId, title: `${title} · ${key}`, intro, isAuto: true, createdAt: old?.createdAt ?? now }
+    }),
+  ]
 }
 
-// 检查并生成 周/月/年 三类自动歌单（各自独立）
-// force=true 时强制重新生成（用于开关开启瞬间的数据更新/覆盖）
+// 本期歌单由当前可用曲目和历史计算；内容未变时不写盘。
 export function checkAndGenerateAuto(songList, force = false) {
-  const enabled = isWeeklyEnabled()
-  console.log(`[auto-playlist] start enabled=${enabled} songs=${songList ? songList.length : 0} force=${force}`)
-  if (!enabled) return null
-  if (!songList || !songList.length) return null
-  for (const period of PERIODS) {
-    try {
-      const r = generateForPeriod(songList, period, force)
-      console.log(`[auto-playlist] ${period} -> ${r === null ? 'skipped' : 'ok'}`)
-    } catch (e) { console.error('[auto-playlist] failed', period, e) }
+  if (!isWeeklyEnabled() || !Array.isArray(songList)) return null
+  try {
+    const previous = JSON.parse(localStorage.getItem(K_LOCAL_PLAYLISTS) || '[]')
+    const rawSongs = JSON.parse(localStorage.getItem(K_PLAYLIST_SONGS) || '{}')
+    const songsMap = Array.isArray(rawSongs) && !rawSongs.length ? {} : rawSongs
+    if (!Array.isArray(previous) || !songsMap || typeof songsMap !== 'object' || Array.isArray(songsMap)) {
+      throw new Error('歌单数据格式无效')
+    }
+
+    const now = new Date()
+    const until = now.getTime() + 1
+    const history = getPlayHistory()
+    const lifetime = readOptionalMap(K_PLAY_COUNT_REAL)
+    const genMeta = readOptionalMap(K_WEEKLY_PLAYLISTS)
+    const paths = [...new Set(songList.filter(song => typeof song?.path === 'string' && song.path.trim() && song.exists !== false)
+      .map(song => song.path))]
+    const candidates = buildDiscoveryLists(songList, history, lifetime, now, AUTO_LIMIT)
+    const available = new Set(paths)
+
+    let playlists = previous
+    for (const period of PERIODS) {
+      const key = getPeriodKey(period, now)
+      const plays = countPlaysSince(history, getReportRangeStart(period, now), until)
+      const top = paths.filter(path => plays[path] > 0)
+        .sort((a, b) => plays[b] - plays[a]).slice(0, AUTO_LIMIT)
+      const meta = PERIOD_META[period]
+      const id = meta.discPrefix + key
+      const stored = songsMap[id]
+      const approved = Array.isArray(stored) && previous.some(item => item.localId === id && item.intro === meta.discIntro)
+      const retained = approved ? stored.filter(path => available.has(path)) : []
+      const discovery = [...new Set([...retained, ...candidates[period]])].slice(0, AUTO_LIMIT)
+      playlists = reconcilePeriod(playlists, songsMap, genMeta, period, key, top, discovery, now.getTime(), force)
+    }
+    if (playlists === previous) return false
+
+    localStorage.setItem(K_PLAYLIST_SONGS, JSON.stringify(songsMap))
+    localStorage.setItem(K_LOCAL_PLAYLISTS, JSON.stringify(playlists))
+    localStorage.setItem(K_WEEKLY_PLAYLISTS, JSON.stringify(genMeta))
+    autoPlaylistRevision.value++
+    return true
+  } catch (error) {
+    console.error('[auto-playlist] 更新失败', error)
+    return false
   }
-  return true
 }
 
-// 兼容旧调用名
 export const checkAndGenerateWeekly = checkAndGenerateAuto
 
-// 是否为自动歌单（带任一周期前缀）
 export function isAutoPlaylistId(localId) {
   if (!localId) return false
   const id = String(localId)
-  return PERIODS.some(p => id.startsWith(PERIOD_META[p].topPrefix) || id.startsWith(PERIOD_META[p].discPrefix))
+  return PERIODS.some(period => id.startsWith(PERIOD_META[period].topPrefix) || id.startsWith(PERIOD_META[period].discPrefix))
 }

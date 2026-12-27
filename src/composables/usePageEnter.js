@@ -18,11 +18,11 @@ function readCssTime(name, fallback) {
   return Number.isFinite(n) ? n : fallback
 }
 
-// 按当前动画方案缓存 stagger 参数；方案（data-motion）变化时才重读 CSS 变量。
+// 按主题缓存错峰参数，主题切换后重新读 CSS 变量。
 let _cache = { motion: null, base: STAGGER_BASE, interval: STAGGER_INTERVAL }
 function readStagger() {
   if (typeof document === 'undefined') return _cache
-  const motion = document.documentElement.getAttribute('data-motion')
+  const motion = document.documentElement.getAttribute('data-theme')
   if (_cache.motion !== motion) {
     _cache = {
       motion,

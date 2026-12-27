@@ -1,0 +1,13 @@
+/* 方角适用于所有主题和窗口。图表、SVG 与画布中的圆形图元仍由各自绘制。 */
+*, *::before, *::after {
+  border-radius: 0 !important;
+}
+
+::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-track,
+::-webkit-progress-bar,
+::-webkit-progress-value,
+input::-webkit-slider-runnable-track,
+input::-webkit-slider-thumb {
+  border-radius: 0 !important;
+}

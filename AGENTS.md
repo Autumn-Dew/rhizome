@@ -1,9 +1,11 @@
 # Rhizome Agent Guide
 
-Rhizome v1.0.82：Windows 本地单机音乐播放器（Electron 桌面应用）。无后端、无数据库、无远程 API、无网络功能。
-重构总纲：`docs/refactoring/master-plan.md`（一切改动的依据）；当前进度：`.ai/current-state.md`。
+Rhizome v1.1.0（第二个正式版）是 Windows 本地音乐播放器，使用 Electron。曲库和用户数据存储在本机。
+当前进度见 [项目状态](.ai/current-state.md)，版本功能见 [发布说明](.release-notes.md)。重构任务依据 [重构总纲](docs/refactoring/master-plan.md)。
 
-## 项目架构（现状）
+主题包：编写外部主题、调整内置主题 CSS 或维护主题导入导出时，读取 [主题编写规范](docs/theme-packs/authoring.md)。
+
+## 项目架构（v1.0.8 审计基线）
 
 ```
 Vue Renderer（src/：Views 13 个 .vue + Components 12 个 + App.vue）
@@ -97,7 +99,7 @@ docs/
 
 ## 测试规则
 
-- 命令 `npm test`（= `vitest run`）。现状：5 个测试文件，81 passed + 1 todo。
+- 命令 `npm test`（= `vitest run`）。当前验证结果见 [项目状态](.ai/current-state.md)。
 - **新纯函数必须带测试**；修改已有纯函数先跑测试，全绿才算完成。
 - 行为锚点原则：测试断言"现状行为如此"，不是"理想行为如此"；重构时测试不改断言即通过才等价成立。
 - 纯函数放 `electron/lib/*.cjs`（main/preload 共用，vitest 可直测）或 `src/utils/`（规划中业务纯函数放 `src/domain/`）。

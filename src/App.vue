@@ -7,19 +7,13 @@
 <script setup>
 import { useLocalMusicStore } from '@/stores/localMusicStore'
 import { usePlayerStore } from '@/stores/playerStore'
-import { ref, onMounted } from "vue";
-import { generateReportForType, getReportSavePath, blobToBase64 } from '@/composables/useReportGenerator'
-import { checkAndGenerateAuto } from '@/composables/useWeeklyPlaylists'
+import { ref, onMounted, onUnmounted, watch } from "vue";
+import { isAutoReportEnabled, queueAutomaticReports } from '@/composables/useReportGenerator'
+import { checkAndGenerateAuto, isWeeklyEnabled } from '@/composables/useWeeklyPlaylists'
 import { initGlobalUiSound, playCursorSound, preloadSfx, CLICKABLE_SELECTOR } from '@/composables/useSound'
-import { REPORT_TYPES, reportFilename, isReportGenerated, markReportGenerated, previousPeriodDate } from '@/utils/report'
-import { K_REPORT_AUTO } from '@/constants/storage-keys'
+import { getReportRangeStart } from '@/utils/report'
+import { flushListeningTime } from '@/utils/listening-time'
 import { usePerfLogger } from '@/composables/usePerfLogger'
-
-// 报告自动生成开关（默认开启）
-function isReportAuto() {
-  return localStorage.getItem(K_REPORT_AUTO) !== 'false'
-}
-
 
 const appReady = ref(false)
 
@@ -27,60 +21,30 @@ const appReady = ref(false)
 usePerfLogger('app')
 const playerStore = usePlayerStore()
 let localStoreRef = null
+let reportTimer = null
+let stopPrepareQuit
+let reportQuitting = false
+let playlistTimer
+let playlistUpdateTimer
 
-// 写报告 PNG 到报告目录
-async function saveReportBlob(savePath, blob, filename) {
-  const base64 = await blobToBase64(blob)
-  const ok = await window.electron?.saveReportFile?.(savePath, filename, base64)
-  return !!ok
+function updateAutoPlaylists() {
+  if (reportQuitting || !localStoreRef?.loaded || localStoreRef.loading) return
+  checkAndGenerateAuto(localStoreRef.songList)
 }
 
-// 生成"当前周期"（当天/本周/本月/本年）的报告，同名覆盖
-async function generateCurrentReports() {
-  try {
-    if (!isReportAuto()) return
-    if (!localStoreRef) return
-    const savePath = getReportSavePath()
-    if (!savePath) return
-    const isDark = document.documentElement.classList.contains('theme-dark')
-    for (const t of REPORT_TYPES) {
-      const result = await generateReportForType(t.key, localStoreRef.songList, isDark)
-      if (!result) continue
-      await saveReportBlob(savePath, result.blob, result.filename)
-      markReportGenerated(result.filename)
-    }
-  } catch {}
-}
-
-// 启动时：补上一周期（昨天/上周/上月/去年）的遗漏报告
-async function backfillMissedReports() {
-  try {
-    if (!isReportAuto()) return
-    if (!localStoreRef) return
-    const savePath = getReportSavePath()
-    if (!savePath) return
-    const isDark = document.documentElement.classList.contains('theme-dark')
-    for (const t of REPORT_TYPES) {
-      const date = previousPeriodDate(t.key)
-      const filename = reportFilename(t.key, date)
-      if (isReportGenerated(filename)) continue
-      const result = await generateReportForType(t.key, localStoreRef.songList, isDark, 10, date)
-      if (!result) continue
-      await saveReportBlob(savePath, result.blob, result.filename)
-      markReportGenerated(result.filename)
-    }
-  } catch {}
-}
-
-// 整点检测：用户进行过至少一次操作时，若跨小时则生成当前周期报告
-let lastHourCheck = new Date().getHours()
-function onUserActivity() {
-  if (!isReportAuto()) return
-  const h = new Date().getHours()
-  if (h !== lastHourCheck) {
-    lastHourCheck = h
-    generateCurrentReports()
-  }
+// 跨日和每小时都会复查遗漏报告。
+let lastReportDay = getReportRangeStart('daily')
+let lastReportHour = Math.floor(Date.now() / 3600000)
+function checkAutoReports() {
+  const now = new Date()
+  const day = getReportRangeStart('daily', now)
+  const hour = Math.floor(now.getTime() / 3600000)
+  const crossedDay = day !== lastReportDay
+  const crossedHour = hour !== lastReportHour
+  lastReportDay = day
+  lastReportHour = hour
+  if (reportQuitting || !isAutoReportEnabled() || (!crossedDay && !crossedHour)) return
+  void queueAutomaticReports(localStoreRef?.songList)
 }
 
 // 光标悬停音效：未播放状态下，光标经过可交互元素播放 ui_cursor_29.wav（进入新元素即触发，不去重）
@@ -100,7 +64,7 @@ function initCursorSound() {
 
 // 启动动画退场：必须在 onMounted 里「任何 await 之前」同步调用。
 // #app-main 初始 opacity:0，只有 appReady=true 才可见；若退场逻辑被 await 阻塞
-// （例如 dev 下曲库为空时 waitSongListReady 会轮询最多 15s），splash 动画播完后
+// （例如启动时曲库还在加载），splash 动画播完后
 // 就是一个长时间的全黑窗口。
 function startSplashExit() {
   const splash = document.getElementById('rhizome-splash')
@@ -111,8 +75,7 @@ function startSplashExit() {
     return
   }
   const elapsed = performance.now()
-  // 正向动画 ~2.5s，停留 1s 后倒放
-  const minShow = 3500
+  const minShow = 1650
   const delay = Math.max(0, minShow - elapsed)
   setTimeout(() => {
     // 开始倒放
@@ -120,10 +83,8 @@ function startSplashExit() {
     // 倒放 ~0.7s 后隐藏并显示主界面
     setTimeout(() => {
       splash.classList.add('hidden')
-      setTimeout(() => {
-        appReady.value = true
-        window.dispatchEvent(new CustomEvent('splash-done'))
-      }, 300)
+      appReady.value = true
+      window.dispatchEvent(new CustomEvent('splash-done'))
     }, 750)
   }, delay)
 }
@@ -133,6 +94,35 @@ onMounted(() => {
   const el = () => Math.round(performance.now() - T0)
   const localStore = useLocalMusicStore()
   localStoreRef = localStore
+  watch([() => localStore.loaded, () => localStore.loading, () => localStore.songList,
+    () => localStore.songList.length, () => playerStore.playHistoryRevision], () => {
+    clearTimeout(playlistUpdateTimer)
+    if (isWeeklyEnabled()) playlistUpdateTimer = window.setTimeout(updateAutoPlaylists, 250)
+  }, { immediate: true })
+  playlistTimer = window.setInterval(updateAutoPlaylists, 30 * 60 * 1000)
+  stopPrepareQuit = window.electron?.onPrepareQuit?.(async () => {
+    reportQuitting = true
+    flushListeningTime()
+    if (reportTimer !== null) window.clearInterval(reportTimer)
+    try {
+      await queueAutomaticReports(localStore.songList, { finalPass: true })
+    } finally {
+      window.electron?.sendQuitReady?.()
+    }
+  })
+  let shellMs
+  watch(appReady, ready => {
+    if (ready) shellMs = Math.round(performance.now())
+  }, { flush: 'post' })
+  watch(() => appReady.value && localStore.loaded, ready => {
+    if (!ready) return
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.electron?.reportLibraryVisible?.({
+        shellMs,
+        libraryMs: Math.round(performance.now()),
+      })
+    }))
+  }, { flush: 'post', once: true })
 
   // ⚠️ 先启动 splash 退场，再跑（可能很慢的）数据初始化
   startSplashExit()
@@ -143,11 +133,8 @@ onMounted(() => {
 
 // 数据初始化（异步；不得阻塞 splash 退场）
 async function initApp(localStore, el) {
-  await localStore.migrateIfNeeded()
-  console.log(`[timing] migrateIfNeeded done @${el()}ms`)
   await localStore.initFromStorage()
   console.log(`[timing] initFromStorage done @${el()}ms loaded=${localStore.loaded} songs=${localStore.songList.length}`)
-  localStore.mergeSongCache()
 
   // 全局 UI 音效：点击任意可交互元素播放通用音效
   initGlobalUiSound()
@@ -156,47 +143,21 @@ async function initApp(localStore, el) {
   // 光标悬停音效（未播放状态）
   initCursorSound()
 
-  // 自动歌单（周/月/年，三种独立）
-  // 等待歌曲列表真正加载完成后再生成：migrateIfNeeded / initFromStorage 都是异步，
-  // 且 router-view 内的 LocalMusic 也可能抢先调用 initFromStorage（其 loading=true 时
-  // 本处的 await initFromStorage 会立即返回，songList 仍为空 → 会跳过生成）。故此处轮询直到就绪。
-  const waitSongListReady = async (timeoutMs = 15000) => {
-    const t0 = Date.now()
-    while (Date.now() - t0 < timeoutMs) {
-      if (localStore.loaded && localStore.songList.length) return
-      await new Promise(r => setTimeout(r, 200))
-    }
-  }
-  // 刻意 .then() 而不 await：此处最多轮询 15s，会拖慢后面所有初始化
-  waitSongListReady().then(() => {
-    console.log(`[timing] songList ready @${el()}ms loaded=${localStore.loaded} songs=${localStore.songList.length}`)
-    checkAndGenerateAuto(localStore.songList)
-    console.log(`[timing] checkAndGenerateAuto done @${el()}ms`)
-  })
-
-  // 每 30 分钟检测是否需要更新智能歌单
-  setInterval(() => {
-    if (localStore.loaded && localStore.songList.length) {
-      checkAndGenerateAuto(localStore.songList)
-    }
-  }, 30 * 60 * 1000)
-
   // 报告：启动补遗漏 + 生成当前周期
-  backfillMissedReports().then(() => generateCurrentReports())
-
-  // 整点检测（用户进行过至少一次操作时触发）
-  document.addEventListener('click', onUserActivity)
-  document.addEventListener('keydown', onUserActivity)
-
-  // 关闭应用时生成报告（主进程 prepare-quit 握手，完成后回 quit-ready 再退出）
-  window.electron?.onPrepareQuit?.(async () => {
-    await generateCurrentReports()
-    await backfillMissedReports()
-    window.electron?.sendQuitReady?.()
-  })
+  if (!reportQuitting) {
+    void queueAutomaticReports(localStore.songList)
+    reportTimer = window.setInterval(checkAutoReports, 60 * 1000)
+  }
 
   // 隐藏启动动画（见 startSplashExit：已在 onMounted 同步段启动，此处不再处理）
 }
+
+onUnmounted(() => {
+  if (reportTimer !== null) window.clearInterval(reportTimer)
+  window.clearInterval(playlistTimer)
+  window.clearTimeout(playlistUpdateTimer)
+  stopPrepareQuit?.()
+})
 </script>
 
 <style>

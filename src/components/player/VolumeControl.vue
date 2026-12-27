@@ -204,8 +204,8 @@ onMounted(() => {
   margin: 0;
 }
 /* ══ Ornate：音量按钮四边 currentColor 延展（子组件内部需各自声明） ══ */
-html[data-motion="ornate"] .rc-volume-btn { position: relative; }
-html[data-motion="ornate"] .rc-volume-btn::before {
+html[data-theme^="ornate-"] .rc-volume-btn { position: relative; }
+html[data-theme^="ornate-"] .rc-volume-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -221,7 +221,7 @@ html[data-motion="ornate"] .rc-volume-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .rc-volume-btn:hover::before {
+html[data-theme^="ornate-"] .rc-volume-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

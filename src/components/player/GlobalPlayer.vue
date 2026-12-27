@@ -75,7 +75,7 @@
         </svg>
       </button>
 
-      <FavoriteButton class="gp-fav-btn" :song="displaySong" />
+      <FavoriteButton player-control :song="displaySong" />
     </div>
   </div>
 </template>
@@ -334,13 +334,6 @@ watch(() => props.currentSong, (song) => {
   bottom: calc(100% + 6px);
 }
 
-/* 收藏按钮在播放栏中的样式 */
-.gp-fav-btn {
-  width: 36px !important;
-  height: 36px !important;
-  border-radius: 0;
-}
-
 /* ========== 切歌动效 ========== */
 
 /* 封面：四角收拢再展开 */
@@ -391,8 +384,8 @@ watch(() => props.currentSong, (song) => {
 /* 注：mt-pulse 定义在 motion-tokens.css（原 gp-progress-pulse） */
 
 /* ══ Ornate：底部播放栏——仅四角蝙蝠（不要内衬） ══ */
-html[data-motion="ornate"] .rc-global-player { position: relative; }
-html[data-motion="ornate"] .rc-global-player::after {
+html[data-theme^="ornate-"] .rc-global-player { position: relative; }
+html[data-theme^="ornate-"] .rc-global-player::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -409,24 +402,22 @@ html[data-motion="ornate"] .rc-global-player::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 16px 16px no-repeat;
   opacity: 0.6;
   transform: scale(1);
-  animation: gp-bat 5s ease-in-out infinite;
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
     transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
 }
 @keyframes gp-bat {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
-/* ══ Ornate：播放栏控制按钮——四边 currentColor 延展（hover 反色沿用 classic）
-   注：喜欢按钮（FavoriteButton 根元素 .fav-btn）的延展已在子组件内部声明，此处不再重复。 */
-html[data-motion="ornate"] .control-btn::before,
-html[data-motion="ornate"] .mode-btn::before,
-html[data-motion="ornate"] .desktop-lyric-btn::before,
-html[data-motion="ornate"] .list-btn::before {
+/* ══ 白银：播放栏控制按钮四边延展 ══ */
+html[data-theme^="ornate-"] .control-btn::before,
+html[data-theme^="ornate-"] .mode-btn::before,
+html[data-theme^="ornate-"] .desktop-lyric-btn::before,
+html[data-theme^="ornate-"] .list-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -442,10 +433,10 @@ html[data-motion="ornate"] .list-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .control-btn:hover::before,
-html[data-motion="ornate"] .mode-btn:hover::before,
-html[data-motion="ornate"] .desktop-lyric-btn:hover::before,
-html[data-motion="ornate"] .list-btn:hover::before {
+html[data-theme^="ornate-"] .control-btn:hover::before,
+html[data-theme^="ornate-"] .mode-btn:hover::before,
+html[data-theme^="ornate-"] .desktop-lyric-btn:hover::before,
+html[data-theme^="ornate-"] .list-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

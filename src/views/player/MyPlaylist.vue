@@ -155,16 +155,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, toRaw } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useGlobalTheme } from "@/composables/useGlobalTheme";
 import { usePlayerStore } from "@/stores/playerStore";
 import { useLocalMusicStore } from "@/stores/localMusicStore";
 import { usePageEnter } from '@/composables/usePageEnter'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { useRouter } from 'vue-router'
+import { autoPlaylistRevision } from '@/composables/useWeeklyPlaylists'
 import { ElMessage } from 'element-plus'
 import { K_LOCAL_PLAYLISTS, K_PLAYLIST_SONGS } from "@/constants/storage-keys";
 import { createSongFromMeta } from '@/utils/song-factory'
+import { createPlaylistReferenceResolver } from '@/utils/migrate-profile'
 
 const { themeClass } = useGlobalTheme();
 const playerStore = usePlayerStore();
@@ -227,19 +229,21 @@ function getLocalPlaylists() {
 const loadPlaylistList = () => {
   const localList = getLocalPlaylists()
   const localSongs = getLocalPlaylistSongs()
+  const resolve = createPlaylistReferenceResolver(localMusicStore.songList)
   playlistList.value = localList.map(pl => {
     const keys = localSongs[pl.localId] || []
     // 取第一首有封面的歌曲作为歌单封面
     let cover = pl.coverUrl || ''
     if (!cover && keys.length) {
       for (const key of keys) {
-        const found = localMusicStore.songList.find(x => x.path === key || x.songKey === key)
+        const found = resolve(key)
         if (found?.coverUrl) { cover = found.coverUrl; break }
       }
     }
     return { ...pl, songCount: keys.length, coverUrl: cover }
   })
 };
+watch(autoPlaylistRevision, loadPlaylistList)
 
 const addSongsToPlaylist = () => {
   const keys = Array.from(selectedPathSet.value)
@@ -273,8 +277,11 @@ const addFolderToPlaylist = async () => {
   }
 
   if (newSongs.length) {
-    localMusicStore.addSongs(newSongs)
-    localMusicStore.addFolder(result.dirName, result.dirPath)
+    await localMusicStore.addSongs(newSongs, { name: result.dirName, path: result.dirPath })
+    if (localMusicStore.loadError || localMusicStore.writeError) {
+      ElMessage.error(localMusicStore.loadError || localMusicStore.writeError)
+      return
+    }
     localSongs[pl.localId] = Array.from(existing)
     localStorage.setItem(K_PLAYLIST_SONGS, JSON.stringify(localSongs))
   }
@@ -320,12 +327,8 @@ const playPlaylist = (item) => {
   const localSongsMap = getLocalPlaylistSongs()
   const songPaths = localSongsMap[item.localId] || []
   if (!songPaths.length) return
-  const localMusic = toRaw(localMusicStore.songList)
-  const realSongList = songPaths.map(key => {
-    const found = localMusic.find(x => x.path === key || x.songKey === key)
-    if (found) return { ...found, exists: true }
-    return null
-  }).filter(Boolean)
+  const resolve = createPlaylistReferenceResolver(localMusicStore.songList)
+  const realSongList = songPaths.map(resolve).filter(song => song && song.exists !== false)
   if (!realSongList.length) return
   playerStore.setPlayList(realSongList)
   playerStore.playGlobalSong(realSongList[0])
@@ -361,7 +364,7 @@ function saveAutoPlaylist(item) {
   } catch {}
 }
 
-onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading) await localMusicStore.initFromStorage(); loadPlaylistList(); triggerEnter(); });
+onMounted(async () => { if (!localMusicStore.loaded) await localMusicStore.initFromStorage(); loadPlaylistList(); triggerEnter(); });
 </script>
 
 <style scoped>
@@ -395,10 +398,10 @@ onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading)
 .playlist-item::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
   background: var(--btn-hover-bg);
-  transform: scaleX(0); transform-origin: center;
-  transition: transform var(--motion-duration-slow) var(--motion-easing-ease);
+  clip-path: inset(0 50%);
+  transition: clip-path var(--motion-duration-slow) var(--motion-easing-ease);
 }
-.playlist-item:hover::before { transform: scaleX(1); }
+.playlist-item:hover::before { clip-path: inset(0); }
 .playlist-item:hover { color: var(--btn-hover-text); }
 .playlist-item:hover .playlist-index,
 .playlist-item:hover .playlist-name,
@@ -483,16 +486,16 @@ onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading)
    ══════════════════════════════════════════════════════════════ */
 
 /* ── 鸢尾花纹（明暗两套） ── */
-html[data-motion="ornate"] .my-playlist {
+html[data-theme^="ornate-"] .my-playlist {
   --mp-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
-html[data-motion="ornate"] .my-playlist.theme-dark {
+html[data-theme^="ornate-"] .my-playlist.theme-dark {
   --mp-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23fff'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* ── 页面头：外蕾丝 + 两侧鸢尾，标题/副标题居中 ── */
-html[data-motion="ornate"] .playlist-header { position: relative; }
-html[data-motion="ornate"] .playlist-header::before {
+html[data-theme^="ornate-"] .playlist-header { position: relative; }
+html[data-theme^="ornate-"] .playlist-header::before {
   content: '';
   position: absolute; inset: 6px;
   pointer-events: none;
@@ -507,14 +510,13 @@ html[data-motion="ornate"] .playlist-header::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px;
   background-position: 0 0, 0 100%, 0 0, 100% 0, 12px 20%, 12px 50%, 12px 80%, calc(100% - 12px) 20%, calc(100% - 12px) 50%, calc(100% - 12px) 80%;
   opacity: 0;
-  animation: mp-lace 8s linear infinite;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
-html[data-motion="ornate"] .entered .playlist-header::before { opacity: 0.5; }
-html[data-motion="ornate"] .playlist-header h2 { text-align: center; letter-spacing: 2px; }
+html[data-theme^="ornate-"] .entered .playlist-header::before { opacity: 0.5; }
+html[data-theme^="ornate-"] .playlist-header h2 { text-align: center; letter-spacing: 2px; }
 /* 标题两侧对称点缀（与设置页一致：3 圆点 + 双短线 + 双小弧） */
-html[data-motion="ornate"] .playlist-header h2::before,
-html[data-motion="ornate"] .playlist-header h2::after {
+html[data-theme^="ornate-"] .playlist-header h2::before,
+html[data-theme^="ornate-"] .playlist-header h2::after {
   content: '';
   display: inline-block;
   width: 92px; height: 14px;
@@ -534,34 +536,32 @@ html[data-motion="ornate"] .playlist-header h2::after {
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
               transform 0.8s var(--motion-easing-enter) 0.4s;
 }
-html[data-motion="ornate"] .entered .playlist-header h2::before,
-html[data-motion="ornate"] .entered .playlist-header h2::after {
+html[data-theme^="ornate-"] .entered .playlist-header h2::before,
+html[data-theme^="ornate-"] .entered .playlist-header h2::after {
   opacity: 0.75;
   transform: scaleX(1);
 }
-html[data-motion="ornate"] .playlist-header .desc { text-align: center; }
+html[data-theme^="ornate-"] .playlist-header .desc { text-align: center; }
 @keyframes mp-lace {
   0%   { background-position: 0 0, 0 100%, 0 0, 100% 0, 12px 20%, 12px 50%, 12px 80%, calc(100% - 12px) 20%, calc(100% - 12px) 50%, calc(100% - 12px) 80%; }
   100% { background-position: 7px 0, -7px 100%, 0 -7px, 100% 7px, 12px 20%, 12px 50%, 12px 80%, calc(100% - 12px) 20%, calc(100% - 12px) 50%, calc(100% - 12px) 80%; }
 }
 
 /* ── 列表项：从中间向两侧浮现 ── */
-html[data-motion="ornate"] .playlist-item {
-  opacity: 0; transform: scaleX(0);
-  transform-origin: center;
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
-              transform var(--motion-duration-slow) var(--motion-easing-enter);
+html[data-theme^="ornate-"] .playlist-item {
+  opacity: 0;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .entered .playlist-item { opacity: 1; transform: scaleX(1); }
+html[data-theme^="ornate-"] .entered .playlist-item { opacity: 1; }
 
 /* ── hover：单层红覆盖 + 两只白蝙蝠，自中间向两侧展开 ── */
-html[data-motion="ornate"] .playlist-item::before,
-html[data-motion="ornate"] .playlist-item:hover::before { display: none; }
-html[data-motion="ornate"] .playlist-item::after {
+html[data-theme^="ornate-"] .playlist-item::before,
+html[data-theme^="ornate-"] .playlist-item:hover::before { display: none; }
+html[data-theme^="ornate-"] .playlist-item::after {
   content: '';
   position: absolute; inset: 0 -18px; z-index: -1;
   pointer-events: none;
-  background-color: #c0392b;
+  background-color: var(--ornate-hover-overlay);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(-90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E");
@@ -570,16 +570,16 @@ html[data-motion="ornate"] .playlist-item::after {
   background-size: auto 100%, auto 100%;
   clip-path: inset(0 50% 0 50%);
   opacity: 0;
-  transition: opacity 0s, clip-path var(--motion-duration-glacial) var(--motion-easing-enter);
+  transition: opacity 0s, clip-path 340ms var(--motion-easing-enter);
 }
-html[data-motion="ornate"] .playlist-item:hover::after {
+html[data-theme^="ornate-"] .playlist-item:hover::after {
   opacity: 1;
   clip-path: inset(0 0 0 0);
 }
 
 /* ── 弹窗卡片：内衬蕾丝 ── */
-html[data-motion="ornate"] .modal-content { position: relative; }
-html[data-motion="ornate"] .modal-content::before {
+html[data-theme^="ornate-"] .modal-content { position: relative; }
+html[data-theme^="ornate-"] .modal-content::before {
   content: '';
   position: absolute; inset: 5px;
   pointer-events: none;
@@ -594,8 +594,8 @@ html[data-motion="ornate"] .modal-content::before {
   opacity: 0;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
-html[data-motion="ornate"] .entered .modal-content::before { opacity: 0.4; }
-html[data-motion="ornate"] .modal-content::after {
+html[data-theme^="ornate-"] .entered .modal-content::before { opacity: 0.4; }
+html[data-theme^="ornate-"] .modal-content::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -615,30 +615,29 @@ html[data-motion="ornate"] .modal-content::after {
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
               transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
 }
-html[data-motion="ornate"] .entered .modal-content::after {
+html[data-theme^="ornate-"] .entered .modal-content::after {
   opacity: 0.65;
   transform: scale(1);
-  animation: mp-mbat 5s ease-in-out infinite;
 }
 @keyframes mp-mbat {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
 /* ── 按钮：hover 反色 + 四边 currentColor 延展（对齐设置页） ── */
-html[data-motion="ornate"] .rc-global-btn,
-html[data-motion="ornate"] .song-btn,
-html[data-motion="ornate"] .btn-cancel,
-html[data-motion="ornate"] .btn-confirm,
-html[data-motion="ornate"] .folder-add-btn { position: relative; }
-html[data-motion="ornate"] .rc-global-btn::before,
-html[data-motion="ornate"] .song-btn::before,
-html[data-motion="ornate"] .btn-cancel::before,
-html[data-motion="ornate"] .btn-confirm::before,
-html[data-motion="ornate"] .folder-add-btn::before {
+html[data-theme^="ornate-"] .rc-global-btn,
+html[data-theme^="ornate-"] .song-btn,
+html[data-theme^="ornate-"] .btn-cancel,
+html[data-theme^="ornate-"] .btn-confirm,
+html[data-theme^="ornate-"] .folder-add-btn { position: relative; }
+html[data-theme^="ornate-"] .rc-global-btn::before,
+html[data-theme^="ornate-"] .song-btn::before,
+html[data-theme^="ornate-"] .btn-cancel::before,
+html[data-theme^="ornate-"] .btn-confirm::before,
+html[data-theme^="ornate-"] .folder-add-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -654,11 +653,11 @@ html[data-motion="ornate"] .folder-add-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .rc-global-btn:hover::before,
-html[data-motion="ornate"] .song-btn:hover::before,
-html[data-motion="ornate"] .btn-cancel:hover::before,
-html[data-motion="ornate"] .btn-confirm:hover::before,
-html[data-motion="ornate"] .folder-add-btn:hover::before {
+html[data-theme^="ornate-"] .rc-global-btn:hover::before,
+html[data-theme^="ornate-"] .song-btn:hover::before,
+html[data-theme^="ornate-"] .btn-cancel:hover::before,
+html[data-theme^="ornate-"] .btn-confirm:hover::before,
+html[data-theme^="ornate-"] .folder-add-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

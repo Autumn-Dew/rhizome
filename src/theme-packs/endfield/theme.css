@@ -1,0 +1,608 @@
+:root[data-theme^="endfield-"] {
+  --motion-duration-instant: 0.1s;
+  --motion-duration-micro: 0.1s;
+  --motion-duration-btn-transform: 0.1s;
+  --motion-duration-fast: 0.16s;
+  --motion-duration-medium: 0.2s;
+  --motion-duration-normal: 0.28s;
+  --motion-duration-slow: 0.36s;
+  --motion-duration-slower: 0.42s;
+  --motion-duration-glacial: 0.6s;
+  --motion-easing-standard: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --motion-easing-enter: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --motion-easing-leave: cubic-bezier(0.7, 0, 0.2, 1);
+  --motion-easing-spring: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --motion-easing-spark: cubic-bezier(0.7, 0, 0.2, 1);
+  --motion-easing-swipe: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --motion-stagger-base: 0.12s;
+  --motion-stagger-interval: 0.038s;
+  --motion-ambient: 0;
+  --motion-time-ambient: 3600s;
+  --motion-time-structural: 3600s;
+  --motion-time-page: 0.65s;
+}
+
+:root[data-theme^="endfield-"] {
+  --scene-enter: theme-endfield-in;
+  --scene-panel: theme-endfield-panel;
+  --scene-press: theme-endfield-press;
+  --scene-press-time: 105ms;
+  --scene-signal: theme-endfield-signal;
+  --scene-signal-time: 240ms;
+  --scene-duration: 230ms;
+  --scene-beat: 45ms;
+}
+
+.theme-endfield-light,
+.theme-endfield-dark {
+    --ef-signal: #b8ff3d;
+    --ef-ink: #161616;
+    --ef-on-signal: #161616;
+    --ef-tri-a: #ff00f0;
+    --ef-tri-b: #b8ff3d;
+    --ef-tri-c: #00ffa2;
+    --ef-strip: linear-gradient(90deg, var(--ef-tri-a) 0 33.33%, var(--ef-tri-b) 33.33% 66.66%, var(--ef-tri-c) 66.66% 100%);
+    --ef-mech: cubic-bezier(0.7, 0, 0.2, 1);
+    --ef-snap: cubic-bezier(0.16, 1, 0.3, 1);
+    font-variant-numeric: tabular-nums;
+}
+
+.theme-endfield-light {
+    --bg-primary: #f4f4f2;
+    --bg-secondary: #ffffff;
+    --bg-sidebar: #161616;
+    --text-primary: #161616;
+    --border-color: #161616;
+    --btn-hover-bg: #b8ff3d;
+    --btn-hover-text: #161616;
+    --tooltip-bg: #161616;
+    --tooltip-text: #ffffff;
+    --progress-bg: #d9d9d4;
+    --progress-fill: #161616;
+    --logo-filter: invert(1);
+    --disabled-bg: #e4e4e0;
+    --disabled-text: #777771;
+    --disabled-border: #bdbdb7;
+    --ef-paper: #f4f4f2;
+    --ef-panel: #ffffff;
+    --ef-chip: #e4e4e0;
+    --ef-rule: #161616;
+    --ef-rule-soft: #d9d9d6;
+    --ef-hatch-ink: rgba(22, 22, 22, 0.045);
+    --ef-trace: #161616;
+    --ef-muted: #5c5c57;
+    --ef-danger: #b3261e;
+}
+
+.theme-endfield-dark {
+    --bg-primary: #191919;
+    --bg-secondary: #222222;
+    --bg-sidebar: #161616;
+    --text-primary: #ededed;
+    --border-color: #ededed;
+    --btn-hover-bg: #b8ff3d;
+    --btn-hover-text: #161616;
+    --tooltip-bg: #b8ff3d;
+    --tooltip-text: #161616;
+    --progress-bg: #353535;
+    --progress-fill: #b8ff3d;
+    --logo-filter: invert(0);
+    --disabled-bg: #2e2e2e;
+    --disabled-text: #777771;
+    --disabled-border: #353535;
+    --ef-paper: #191919;
+    --ef-panel: #222222;
+    --ef-chip: #2e2e2e;
+    --ef-rule: #ededed;
+    --ef-rule-soft: #353535;
+    --ef-hatch-ink: rgba(237, 237, 237, 0.045);
+    --ef-trace: #b8ff3d;
+    --ef-muted: #a3a39d;
+    --ef-danger: #ff8a7a;
+}
+
+:root[data-theme^="endfield-"] {
+  --skin-edge: var(--ef-rule-soft);
+  --skin-accent: var(--ef-trace);
+  --skin-focus: var(--ef-trace);
+  --skin-control: var(--ef-chip);
+  --skin-track-art: repeating-linear-gradient(90deg, transparent 0 8px, var(--ef-rule-soft) 8px 9px);
+  --skin-detail-rule: var(--ef-trace);
+  --skin-lyric-font: Bahnschrift, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+/* 该主题的主窗口外观。 */
+html[data-theme="endfield-light"] { --immersive-wash: rgba(238, 238, 230, 0.72); }
+html[data-theme="endfield-dark"] { --immersive-wash: rgba(20, 20, 20, 0.83); }
+
+html[data-theme^="endfield-"] body {
+    background-color: var(--ef-paper);
+}
+
+html[data-theme^="endfield-"] body,
+html[data-theme^="endfield-"] button,
+html[data-theme^="endfield-"] input,
+html[data-theme^="endfield-"] select,
+html[data-theme^="endfield-"] textarea {
+    font-family: "Bahnschrift", "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+html[data-theme^="endfield-"] :is(.settings-page, .local-music, .my-playlist, .play-history, .play-stats, .diary-page, .music-timeline, .album-detail, .playlist-detail, .song-detail) {
+    background-color: var(--ef-paper);
+}
+
+html[data-theme^="endfield-"] :is(.time, .duration, .song-duration, .stat-value, .rc-item-index, .view-card-badge, .diary-card-date, .meta-item, .stat-item) {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+}
+
+html[data-theme^="endfield-"] :is(.local-header, .history-header, .tl-header, .sp-header) {
+    box-shadow: inset 0 -1px 0 var(--ef-rule-soft);
+}
+
+html[data-theme^="endfield-"] :is(.view-card, .stat-card, .diary-card, .report-card):hover {
+    box-shadow: inset 0 -2px 0 var(--ef-trace);
+}
+
+html[data-theme^="endfield-"] :is(.local-header, .history-header, .tl-header, .sp-header,
+    .playlist-header, .stats-header, .diary-header) {
+    background-image:
+        repeating-linear-gradient(-45deg, transparent 0 5px, var(--ef-hatch-ink) 5px 6.5px),
+        linear-gradient(var(--ef-rule-soft), var(--ef-rule-soft));
+    background-repeat: no-repeat;
+    background-position: right top, left bottom;
+    background-size: min(18%, 160px) 100%, 100% 1px;
+}
+
+html[data-theme^="endfield-"] .detail-header {
+    background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--ef-hatch-ink) 5px 6.5px)
+        right top / min(18%, 160px) 100% no-repeat;
+}
+
+html[data-theme^="endfield-"] :is(.rc-sub-sidebar, .rc-global-player) {
+    background-image: repeating-linear-gradient(90deg, transparent 0 15px,
+        color-mix(in srgb, var(--ef-signal) 13%, transparent) 15px 16px);
+}
+
+html[data-theme^="endfield-"] ::selection { background: var(--ef-signal); color: #161616; }
+
+html[data-theme^="endfield-"] :is(button, .rc-global-btn, .rc-func-btn, .rc-sub-func-btn, .sp-btn, .tab-toggle, .report-type-btn, .report-generate-btn):not(.rc-title-bar button) {
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+    transition-timing-function: var(--ef-mech);
+}
+
+html[data-theme^="endfield-"] :is(button, .rc-global-btn, .rc-func-btn, .rc-sub-func-btn, .sp-btn, .tab-toggle, .report-type-btn, .report-generate-btn):focus-visible {
+    outline: 2px solid var(--ef-focus, var(--ef-signal));
+    outline-offset: 2px;
+}
+
+html[data-theme^="endfield-"] :is(h1, h2, h3, .sys-option-label, .sp-label, .ss-cell-label) {
+    letter-spacing: 0.055em;
+    font-weight: 800;
+}
+
+html[data-theme^="endfield-"] :is(.local-header, .playlist-header, .history-header, .stats-header, .diary-header, .tl-header, .detail-header, .sp-header) {
+    position: relative;
+    border-bottom-color: var(--ef-rule);
+}
+
+html[data-theme^="endfield-"] :is(.local-header, .playlist-header, .history-header, .stats-header, .diary-header, .tl-header, .detail-header, .sp-header) h2::before {
+    content: '// ';
+    color: var(--ef-trace);
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    letter-spacing: 0;
+}
+
+html[data-theme^="endfield-"] :is(.local-header, .playlist-header, .history-header, .stats-header, .diary-header, .tl-header, .sp-header)::after {
+    content: '';
+    position: absolute;
+    left: auto;
+    right: 0;
+    bottom: -2px;
+    width: 92px;
+    height: 11px;
+    transform: none;
+    background: var(--ef-trace);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 11'%3E%3Cpath fill='none' stroke='black' d='M0 1H23C38 1 39 5.5 55 5.5H72C79 5.5 83 1 92 1M0 5.5H92M0 10H23C38 10 39 5.5 55 5.5H72C79 5.5 83 10 92 10'/%3E%3C/svg%3E") center / contain no-repeat;
+    pointer-events: none;
+}
+
+html[data-theme^="endfield-"] :is(.report-card, .sp-panel-card, .modal-content) {
+    position: relative;
+    background-color: var(--ef-panel);
+    border-color: var(--ef-rule);
+    box-shadow: inset 0 -1px 0 var(--ef-rule-soft);
+}
+
+html[data-theme^="endfield-"] :is(.report-card, .sp-panel-card, .modal-content)::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    left: 18px;
+    width: 82px;
+    height: 5px;
+    background: var(--ef-signal);
+    clip-path: inset(0 72% 0 0);
+    transition: clip-path 280ms var(--ef-mech);
+    pointer-events: none;
+}
+
+html[data-theme^="endfield-"] :is(.report-card, .sp-panel-card, .modal-content):hover::before { clip-path: inset(0); }
+
+html[data-theme^="endfield-"] :is(.diary-card, .stat-card, .view-card, .playlist-item, .lyrics-frame, .about-modal, .rc-select-drawer) {
+    border-radius: 0;
+    border-color: var(--ef-rule);
+    background-color: var(--ef-panel);
+    box-shadow: inset 0 -1px 0 var(--ef-rule-soft);
+}
+
+html[data-theme^="endfield-"] :is(.report-card, .sp-panel-card, .diary-card, .stat-card, .view-card, .playlist-item, .modal-content, .about-modal, .rc-select-drawer) {
+    background-image: linear-gradient(var(--ef-signal), var(--ef-signal));
+    background-position: right top;
+    background-size: 18px 5px;
+    background-repeat: no-repeat;
+}
+
+html[data-theme^="endfield-"] :is(.song-item, .local-item-hover, .playlist-option, .diary-song) {
+    border-bottom-color: var(--ef-rule-soft);
+    background-image: linear-gradient(90deg, var(--ef-signal) 0 4px, color-mix(in srgb, var(--ef-signal) 14%, transparent) 4px, transparent 42%);
+    background-size: 0 100%;
+    background-repeat: no-repeat;
+    transition-timing-function: var(--ef-snap);
+}
+
+html[data-theme^="endfield-"] :is(.song-item, .local-item-hover, .playlist-option, .diary-song):hover {
+    background-size: 100% 100%;
+    color: var(--text-primary);
+    transform: translateX(3px);
+}
+
+html[data-theme^="endfield-"] :is(.song-item.playing, .rc-select-item.active, .playlist-option.active) {
+    background-color: var(--ef-signal);
+    color: var(--ef-on-signal);
+    box-shadow: inset 4px 0 0 var(--ef-ink);
+}
+
+html[data-theme^="endfield-"] :is(.report-type-btn, .tab-toggle, .sp-btn, .rc-global-btn, .control-btn, .rc-sub-func-btn) {
+    background-image: linear-gradient(90deg, var(--ef-signal), var(--ef-signal));
+    background-position: left center;
+    background-repeat: no-repeat;
+    background-size: 0 100%;
+    transition: background-size 280ms var(--ef-mech), color 160ms linear, transform 100ms var(--ef-mech);
+}
+
+html[data-theme^="endfield-"] :is(.report-type-btn, .tab-toggle, .sp-btn, .rc-global-btn, .control-btn):hover,
+html[data-theme^="endfield-"] :is(.report-type-btn, .tab-toggle, .sp-tab).active {
+    background-size: 100% 100%;
+    color: var(--ef-on-signal);
+}
+
+html[data-theme^="endfield-"] :is(.report-type-btn, .tab-toggle, .sp-btn, .rc-global-btn, .control-btn):active {
+    transform: translateY(1px) scale(0.985);
+}
+
+html[data-theme^="endfield-"] :is(input, select, textarea) {
+    border-radius: 0;
+    background: var(--ef-chip);
+    color: var(--text-primary);
+}
+
+html[data-theme^="endfield-"] :is(.rc-sub-sidebar, .sp-tabs) {
+    background-color: color-mix(in srgb, var(--ef-paper) 94%, transparent);
+    border-color: var(--ef-rule);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar {
+    background: #161616;
+    border-right-color: rgba(237, 237, 237, 0.24);
+    box-shadow: inset -1px 0 0 rgba(237, 237, 237, 0.12);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn {
+    border-color: rgba(237, 237, 237, 0.42);
+    background: transparent;
+    color: var(--ef-nav-ink, #ededed);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn:hover {
+    border-color: #ededed;
+    background: rgba(237, 237, 237, 0.1);
+    color: var(--ef-signal);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn.active {
+    border-color: var(--ef-signal);
+    background: var(--ef-signal);
+    color: var(--ef-on-signal);
+    box-shadow: none;
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-divider {
+    background: repeating-linear-gradient(-45deg, transparent 0 4px, rgba(237, 237, 237, 0.5) 4px 5px);
+}
+
+html[data-theme="endfield-light"] :is(.report-type-btn, .tab-toggle, .sp-btn, .rc-global-btn, .control-btn):hover {
+    background-color: var(--ef-light-hover, var(--ef-ink));
+    background-image: none;
+    color: var(--ef-light-hover-text, #f4f4f2);
+    border-color: var(--ef-light-hover, var(--ef-ink));
+}
+
+html[data-theme^="endfield-"] :is(.rc-sub-func-btn, .sp-tab).active {
+    background: var(--ef-signal);
+    color: var(--ef-on-signal);
+    border-color: var(--ef-ink);
+    box-shadow: none;
+}
+
+html[data-theme^="endfield-"] :is(.local-toolbar, .playlist-toolbar, .diary-toolbar, .tl-toolbar, .detail-toolbar, .sp-tabs) {
+    border-color: var(--ef-rule-soft);
+    background-color: transparent;
+    background-image: none;
+}
+
+html[data-theme^="endfield-"] .rc-global-player {
+    border-top: 2px solid var(--ef-rule);
+    background-color: var(--ef-panel);
+    background-image: linear-gradient(90deg, var(--ef-player-tri-a, #ff34c8) 0 33.33%,
+        var(--ef-player-tri-b, var(--ef-signal)) 33.33% 66.66%, var(--ef-player-tri-c, #35f2bd) 66.66% 100%);
+    background-position: left top;
+    background-size: 100% 4px;
+    background-repeat: no-repeat;
+}
+
+html[data-theme^="endfield-"] :is(.progress-track, .rc-progress-track) {
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--ef-rule);
+}
+
+html[data-theme^="endfield-"] :is(.progress-fill, .rc-progress-fill) {
+    border-radius: 0;
+    background: var(--ef-trace);
+}
+
+html[data-theme^="endfield-"] :is(.progress-fill, .rc-progress-fill)::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 7px;
+    height: 100%;
+    background: var(--ef-signal);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+    pointer-events: none;
+}
+
+html[data-theme^="endfield-"] .rc-tooltip {
+    border-color: var(--ef-rule);
+    background: var(--ef-tooltip-surface, var(--ef-panel));
+    box-shadow: 4px 4px 0 var(--ef-rule);
+    letter-spacing: 0.08em;
+}
+
+html[data-theme^="endfield-"] :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--ef-focus, var(--ef-signal));
+    outline-offset: 2px;
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn {
+    background: transparent;
+    border-color: rgba(237, 237, 237, 0.28);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn:hover {
+    background: var(--ef-signal);
+    border-color: var(--ef-signal);
+    color: var(--ef-on-signal);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn.active {
+    background: var(--ef-signal);
+    border-color: var(--ef-signal);
+    color: var(--ef-on-signal);
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn.active .rc-sub-icon {
+    stroke-width: 2.6;
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-icon {
+    transition: transform 160ms var(--ef-mech), stroke-width 120ms linear;
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar .rc-sub-func-btn:hover .rc-sub-icon {
+    transform: translateX(1px);
+}
+
+html[data-theme^="endfield-"] .album-thumb::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 13px;
+    height: 13px;
+    background: var(--ef-panel);
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    pointer-events: none;
+}
+
+html[data-theme^="endfield-"] .album-thumb::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 12px;
+    height: 12px;
+    background: var(--ef-signal);
+    clip-path: polygon(100% 0, 100% 100%, 0 0);
+    pointer-events: none;
+}
+
+html[data-theme^="endfield-"] .album-thumb:hover {
+    border-color: var(--ef-signal);
+}
+
+html[data-theme^="endfield-"] .gp-spectrum {
+    opacity: 0.9;
+}
+
+html[data-theme^="endfield-"] .song-name {
+    letter-spacing: 0.02em;
+}
+
+html[data-theme^="endfield-"] .song-artist {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+html[data-theme^="endfield-"] :is(.control-btn, .mode-btn, .list-btn, .desktop-lyric-btn) {
+    border-color: var(--ef-rule-soft);
+    background-color: transparent;
+}
+
+html[data-theme^="endfield-"] :is(.control-btn, .mode-btn, .list-btn, .desktop-lyric-btn):hover {
+    border-color: var(--ef-signal);
+}
+
+html[data-theme^="endfield-"] .rc-volume-track {
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--ef-rule);
+}
+
+html[data-theme^="endfield-"] .rc-volume-fill {
+    border-radius: 0;
+    background: var(--ef-trace);
+}
+
+html[data-theme^="endfield-"] .rc-volume-bar-container:hover .rc-volume-fill {
+    background: var(--ef-signal);
+}
+
+html[data-theme^="endfield-"] :is(.rc-volume-label, .rc-seek-label) {
+    border-color: var(--ef-rule);
+    background: var(--ef-panel);
+    color: var(--text-primary);
+    letter-spacing: 0.08em;
+}
+
+html[data-theme^="endfield-"] .song-index {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    opacity: 0.95;
+}
+
+html[data-theme^="endfield-"] .song-item.playing .song-index {
+    font-weight: 800;
+}
+
+html[data-theme^="endfield-"] :is(.rc-select-header, .about-header) {
+    background: var(--text-primary);
+    color: var(--bg-primary);
+    border-bottom-color: var(--ef-rule);
+}
+
+html[data-theme^="endfield-"] :is(.rc-select-header, .about-header) :is(.rc-close-btn, .close-btn) {
+    color: inherit;
+}
+
+html[data-theme^="endfield-"] :is(.rc-select-header, .about-header) h3,
+html[data-theme^="endfield-"] .about-name {
+    letter-spacing: 0.08em;
+    font-weight: 800;
+}
+
+html[data-theme^="endfield-"] :is(.rc-search-input, .sort-order-input) {
+    border-color: var(--ef-rule-soft);
+    background-color: transparent;
+    font-family: "Cascadia Mono", "Consolas", monospace;
+}
+
+html[data-theme^="endfield-"] .rc-select-item:hover:not(.active) {
+    background-color: var(--ef-signal);
+    background-image: none;
+    color: var(--ef-on-signal);
+}
+
+html[data-theme^="endfield-"] .rc-item-index {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+html[data-theme^="endfield-"] .about-divider {
+    background: var(--ef-rule);
+    opacity: 0.5;
+}
+
+html[data-theme^="endfield-"] .view-card-badge {
+    background: var(--ef-signal);
+    color: var(--ef-on-signal);
+    border-color: var(--ef-signal);
+    letter-spacing: 0;
+}
+
+html[data-theme^="endfield-"] :is(.stat-value, .rc-item-extra) {
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+html[data-theme^="endfield-"] :is(.empty-state, .empty-lyrics, .ac-empty) {
+    background-image: linear-gradient(var(--ef-signal), var(--ef-signal));
+    background-position: center 28%;
+    background-size: 10px 10px;
+    background-repeat: no-repeat;
+    background-color: transparent;
+    border-color: var(--ef-rule-soft);
+    letter-spacing: 0.12em;
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    text-transform: uppercase;
+}
+
+html[data-theme^="endfield-"] :is(.view-card, .stat-card, .diary-card, .playlist-item, .report-card, .sp-panel-card) {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+    border-width: 2px;
+    border-color: var(--ef-rule);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ef-rule) 42%, transparent);
+}
+
+html[data-theme^="endfield-"] :is(.about-modal, .rc-select-drawer, .modal-content) {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+    border-width: 2px;
+    border-color: var(--ef-rule);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ef-rule) 46%, transparent);
+}
+
+html[data-theme^="endfield-"] :is(.rc-search-input, .sort-order-input) {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+html[data-theme^="endfield-"] .view-card-badge {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+html[data-theme^="endfield-"] :is(.progress-track, .rc-progress-track, .rc-volume-track) {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%);
+}
+
+html[data-theme^="endfield-"] :is(.report-generate-btn, .rc-confirm-btn) {
+    background: var(--text-primary);
+    color: var(--bg-primary);
+    border-color: var(--text-primary);
+}
+
+html[data-theme^="endfield-"] :is(.report-generate-btn, .rc-confirm-btn):hover {
+    background: var(--ef-signal);
+    color: var(--ef-on-signal);
+    border-color: var(--ef-signal);
+}
+
+html[data-theme^="endfield-"] .song-item.playing :is(.song-name, .song-artist) {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}

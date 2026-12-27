@@ -1,6 +1,7 @@
 <!-- src/components/lyrics/DesktopLyrics.vue -->
 <template>
-  <div class="desktop-lyrics" :class="[themeClass, { 'show-bounds': showBounds }]" :style="rootStyle" @contextmenu.prevent>
+  <div class="desktop-lyrics" :class="[themeClass, { 'show-bounds': showBounds }]" :data-theme="themeId"
+       :style="rootStyle" @contextmenu.prevent>
     <div class="lyric-line" :style="{ '--lyric-progress': smoothProgress }">
       <span>{{ displayText }}</span>
     </div>
@@ -9,13 +10,16 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { isThemeColor } from '../../../electron/lib/theme-pack.mjs'
 
 const displayText = ref('Rhizome · 音乐播放器')
 const smoothProgress = ref(0)
 const themeClass = ref('theme-dark')
+const themeId = ref('dark')
 const fontSize = ref(14)
 const align = ref('center')
 const bgOpacity = ref(1)
+const themeColors = ref(null)
 // ---- 窗口锁定状态（锁定时隐藏边界背景） ----
 const locked = ref(false)
 const showBounds = computed(() => !locked.value)
@@ -25,10 +29,10 @@ let lineStartTime = 0
 let lineEndTime = 0
 let localRefTime = 0
 let dataElapsed = 0
-let paused = false
 
 let rafId = null
-let unsub = null
+let unsubscribeUpdate
+let unsubscribeLock
 
 // ---- 对齐方式 ----
 const alignFlexMap = { left: 'flex-start', center: 'center', right: 'flex-end' }
@@ -40,12 +44,14 @@ const rootStyle = computed(() => ({
   justifyContent: alignFlexMap[align.value] || 'center',
   textAlign: alignTextMap[align.value] || 'center',
   '--bg-alpha': bgOpacity.value,
+  ...(isThemeColor(themeColors.value?.background) ? { '--dl-hover-bg': themeColors.value.background } : {}),
+  ...(isThemeColor(themeColors.value?.foreground) ? { '--dl-hover-text': themeColors.value.foreground } : {}),
+  ...(isThemeColor(themeColors.value?.border) ? { '--dl-border': themeColors.value.border } : {}),
 }))
 
 // ---- 本地 RAF 平滑动画 ----
 function runLocalRAF() {
   rafId = requestAnimationFrame(runLocalRAF)
-  if (paused) return
   if (lineEndTime <= lineStartTime) { smoothProgress.value = 0; return }
   const elapsed = dataElapsed + (performance.now() - localRefTime) / 1000
   const dur = lineEndTime - lineStartTime
@@ -60,6 +66,8 @@ function applyUpdate(data) {
   if (!data) return
   if (data.text !== undefined) displayText.value = data.text || 'Rhizome · 音乐播放器'
   if (data.themeClass) themeClass.value = data.themeClass
+  if (data.themeId) themeId.value = data.themeId
+  themeColors.value = data.themeColors || null
   if (data.fontSize) fontSize.value = data.fontSize
   if (data.align) align.value = data.align
   if (data.bgOpacity !== undefined) bgOpacity.value = data.bgOpacity
@@ -69,26 +77,26 @@ function applyUpdate(data) {
     lineEndTime = data.lineEndTime
     dataElapsed = data.elapsed || 0
     localRefTime = performance.now()
-    paused = data.paused || false
-    if (!paused) startRAF()
-  }
-  if (data.progress !== undefined && data.paused) {
-    smoothProgress.value = Number(data.progress) || 0
+    if (data.paused) {
+      stopRAF()
+      const duration = lineEndTime - lineStartTime
+      smoothProgress.value = duration > 0 ? Math.max(0, Math.min(1, dataElapsed / duration)) : 0
+    } else {
+      startRAF()
+    }
   }
 }
 
 onMounted(() => {
-  if (window.electron?.desktopLyricsReady) window.electron.desktopLyricsReady()
-  if (window.electron?.onDesktopLyricsUpdate) unsub = window.electron.onDesktopLyricsUpdate(applyUpdate)
-  if (window.electron?.onDesktopLyricsLockChanged) {
-    window.electron.onDesktopLyricsLockChanged((isLocked) => { locked.value = !!isLocked })
-  }
-  startRAF()
+  unsubscribeUpdate = window.electron?.onDesktopLyricsUpdate?.(applyUpdate)
+  unsubscribeLock = window.electron?.onDesktopLyricsLockChanged?.((isLocked) => { locked.value = !!isLocked })
+  window.electron?.desktopLyricsReady?.()
 })
 
 onUnmounted(() => {
   stopRAF()
-  if (typeof unsub === 'function') unsub()
+  unsubscribeUpdate?.()
+  unsubscribeLock?.()
 })
 </script>
 
@@ -113,6 +121,46 @@ html, body, #lyrics-app {
   --dl-hover-bg: #ffffff;
   --dl-hover-text: #000000;
 }
+/* 终末地：反色块 + 信号绿取景框（与主窗口一致：纸面浅色 / 夜班深色） */
+.desktop-lyrics.theme-endfield-light {
+  --dl-border: #161616;
+  --dl-hover-bg: #161616;
+  --dl-hover-text: #f4f4f2;
+}
+.desktop-lyrics.theme-endfield-dark {
+  --dl-border: #b8ff3d;
+  --dl-hover-bg: #ededed;
+  --dl-hover-text: #161616;
+}
+.desktop-lyrics.theme-cockpit-light {
+  --dl-border: #176b64;
+  --dl-hover-bg: #12635e;
+  --dl-hover-text: #f0fffa;
+}
+.desktop-lyrics.theme-cockpit-dark {
+  --dl-border: #51c6ba;
+  --dl-hover-bg: #173d38;
+  --dl-hover-text: #e1fff7;
+}
+.desktop-lyrics[data-theme="ornate-light"] {
+  --dl-border: #74869b;
+  --dl-hover-bg: #465569;
+  --dl-hover-text: #f5f8fc;
+}
+.desktop-lyrics[data-theme="ornate-dark"] {
+  --dl-border: #b8c7da;
+  --dl-hover-bg: #c6d2e0;
+  --dl-hover-text: #1e2936;
+}
+.desktop-lyrics[data-theme^="ornate-"] .lyric-line {
+  font-family: Baskerville, "Palatino Linotype", Georgia, "Songti SC", SimSun, serif;
+}
+.desktop-lyrics[data-theme^="endfield-"] .lyric-line {
+  font-family: Bahnschrift, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.desktop-lyrics[data-theme^="cockpit-"] .lyric-line {
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+}
 
 .desktop-lyrics {
   width: 100%; height: 100%;
@@ -130,6 +178,10 @@ html, body, #lyrics-app {
 /* 解锁时显示窗口边界（锁定时 .show-bounds 不生效，完全透明） */
 .desktop-lyrics.show-bounds {
   background: rgba(128, 128, 128, 0.18);
+}
+.desktop-lyrics.show-bounds:is([data-theme^="ornate-"], [data-theme^="endfield-"],
+    [data-theme^="cockpit-"]) {
+  background: color-mix(in srgb, var(--dl-border) 18%, transparent);
 }
 
 /* ========== Lyric line — 1:1 SongDetail active ========== */
@@ -160,6 +212,15 @@ html, body, #lyrics-app {
   transform: scaleX(1);
   transform-origin: center;
   opacity: var(--bg-alpha, 1);
+}
+.desktop-lyrics[data-theme^="ornate-"] .lyric-line::before {
+  box-shadow: inset 0 0 0 1px var(--dl-border);
+}
+.desktop-lyrics[data-theme^="endfield-"] .lyric-line::before {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+}
+.desktop-lyrics[data-theme^="cockpit-"] .lyric-line::before {
+  box-shadow: inset 0 -2px 0 var(--dl-border);
 }
 
 /* 取景框四角 — 与 SongDetail 完全一致 */

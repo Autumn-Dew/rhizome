@@ -1,5 +1,6 @@
 /* 全局只定义：主题颜色变量 + 按钮基础动效 */
-:root {
+:root,
+.theme-preview[data-preview-theme="light"] {
     /* ---------- 全局颜色（仅颜色！） ---------- */
     --bg-primary: #ffffff;
     --bg-secondary: #f8f8f8;
@@ -34,6 +35,169 @@
     --disabled-bg: #3a3a3a;
     --disabled-text: #666666;
     --disabled-border: #4a4a4a;
+}
+
+:root[data-theme="dark"] {
+    --immersive-surface-rgb: 19, 20, 24;
+    --immersive-wash: rgba(var(--immersive-surface-rgb), 0.79);
+    --immersive-cover-brightness: 0.76;
+}
+
+/* 华丽主题：羊皮纸、天鹅绒、雕花铜边。 */
+
+
+
+
+
+/* 洛丽塔视觉：丝带、珠饰、双线缎面。所有纹样都绘制在原有盒子内。 */
+
+
+
+
+
+
+/* 舱仪：仪表青为基调，琥珀只标记选中或播放位置，红色留给危险状态。 */
+
+
+
+
+
+
+
+
+/* 终末地主题：同一套工业语言的纸面浅色 / 夜班深色，不改变任何布局尺寸。 */
+
+
+
+
+/* Rhizome Endfield variant: cyan / slate / instrument grid. */
+
+
+
+
+
+
+/* 工业控制台视觉：斜切、刻度和信号梁，沿用现有内容网格。 */
+
+
+
+
+
+
+
+
+
+@media (prefers-reduced-motion: no-preference) {
+    html[data-theme^="endfield-"] .entered :is(.local-header, .playlist-header, .history-header,
+        .stats-header, .diary-header, .tl-header, .sp-header)::after {
+        animation: ef-header-flow 360ms var(--ef-snap) both;
+    }
+}
+
+@keyframes ef-header-flow {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* 轨道做成空心描边（游戏内状态条）：不铺灰底，靠描边与实心填充成形 */
+
+
+/* 进度头：信号色三角箭头（游戏内状态条语汇），非竖线 */
+
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   终末地：块面层次
+   结构靠「底色分级 + 实心标签牌 + 排版层级」表达，不再堆刻度线、
+   扫描线与四角线框——线条只保留两处品牌信号（卡片右上角信号条、
+   播放器顶部三色条）。不动布局，不加圆角，伪元素一律 pointer-events: none。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 顶栏：沿用已有的「// 」等宽前缀，不再叠加额外装饰 ── */
+
+/* ── 侧栏：未选中走描边、选中是实心信号牌（不铺底色） ── */
+
+
+
+
+
+
+/* ── 播放器：封面右下切角 + 右上实心角标，不加灰色色带 ── */
+
+
+
+
+
+
+/* ── 播放控件：描边 + 沿用全局切角，hover 实心信号牌（不铺灰底） ── */
+
+
+/* ── 音量：空心轨道 + 信号填充（无灰底、无刻度） ── */
+
+
+
+
+/* ── 编号列：等宽对齐即可，不加刻度 ── */
+
+
+/* ── 弹窗 / 抽屉：头部做反色标签牌（块面对比，无线框） ── */
+
+
+
+
+/* 选择项 hover：反色填充（实心信号底 + 墨字），不用灰底 */
+
+
+
+/* ── 徽标 / 数值：实心标签牌与强调字重（替代线条分区） ── */
+
+
+/* ── 空状态：透明底 + 等宽大写 + 信号色方块，不用灰底 ── */
+
+/* ── 形状语言：切角面板（终末地的标志性轮廓；用轮廓做层次，不铺灰底） ── */
+
+
+/* 输入框：跟随同一切角语汇，棱角统一 */
+
+
+/* 轨道右端斜切（游戏内状态条轮廓） */
+
+/* 主确认 / 生成按钮：常驻实心反色牌，hover 转信号牌（层级靠填充） */
+
+
+/* 当前播放行：字重与字距抬一档，形成行内主次 */
+
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme^="endfield-"] *,
+    html[data-theme^="endfield-"] *::before,
+    html[data-theme^="endfield-"] *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+    }
 }
 
 /* ---------- 全局只统一：按钮 hover / active 动效 ---------- */

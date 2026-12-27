@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+  <title>桌面歌词定位辅助线</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    .axis {
+      position: absolute;
+      opacity: 0.86;
+      filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+    }
+    .axis-horizontal {
+      inset: 50% 0 auto;
+      height: 1px;
+      background: repeating-linear-gradient(90deg, #f1f7ff 0 9px, transparent 9px 15px);
+    }
+    .axis-vertical {
+      inset: 0 auto 0 50%;
+      width: 1px;
+      background: repeating-linear-gradient(#f1f7ff 0 9px, transparent 9px 15px);
+    }
+    .axis-horizontal.will-snap { background: #ffd66b; }
+    .axis-vertical.will-snap { background: #ffd66b; }
+    .center {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      box-sizing: border-box;
+      width: 12px;
+      height: 12px;
+      translate: -50% -50%;
+      rotate: 45deg;
+      border: 1px solid #fff4c5;
+      outline: 1px solid #111;
+      background: #261d0f;
+    }
+    .center.will-snap { background: #ffd66b; }
+    .readout {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      translate: -50% 0;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px 0;
+      max-width: calc(100% - 32px);
+      padding: 5px 0;
+      background: #171a20;
+      color: #f1f7ff;
+      border: 1px solid #f1f7ff99;
+      font: 11px/1.4 "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .readout[hidden] { display: none; }
+    .readout-axis {
+      display: grid;
+      gap: 1px;
+      min-width: 86px;
+      padding: 0 8px;
+      text-align: center;
+      color: #bbcad8;
+    }
+    .readout-axis + .readout-axis { border-inline-start: 1px solid #f1f7ff40; }
+    .readout b { color: #f1f7ff; font-size: 13px; font-weight: 600; }
+    .snap-status {
+      width: 66px;
+      padding: 0 8px;
+      border-inline-start: 1px solid #f1f7ff40;
+      text-align: center;
+      color: #ffd66b;
+    }
+    .snap-status[hidden] { display: block; visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="axis axis-horizontal" aria-hidden="true"></div>
+  <div class="axis axis-vertical" aria-hidden="true"></div>
+  <div class="center" aria-hidden="true"></div>
+  <div class="readout" hidden>
+    <span class="readout-axis">距垂直中线<b class="offset-x"></b></span>
+    <span class="readout-axis">距水平中线<b class="offset-y"></b></span>
+    <span class="snap-status" hidden>松手吸附</span>
+  </div>
+  <script src="./lyrics-guides-renderer.js"></script>
+</body>
+</html>

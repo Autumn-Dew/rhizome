@@ -51,30 +51,148 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   动画方案（多套风格，可切换）：覆盖 - -motion-* 变量，并定义 Ornate 构图 token。
+   主题动效：使用主题自身的节奏和交互反馈。
    - classic（经典）= :root 默认值，无需覆盖块。
-   - ornate（华丽）= 下面的覆盖块。
-   切换方式见 useMotionScheme：根元素挂 motion-* class + data-motion 属性。
+   - 扩展主题的参数由各自主题包补充。
+   由根元素的 data-theme 选择，无独立动画配置。
    ═══════════════════════════════════════════════════════════════════ */
-:root.motion-ornate {
-  /* 方案时长（更长、更舒展） */
-  --motion-duration-instant: 0.16s;
-  --motion-duration-micro:    0.2s;
-  --motion-duration-btn-transform: 0.22s;
-  --motion-duration-fast:    0.26s;
-  --motion-duration-medium:  0.32s;
-  --motion-duration-normal:  0.36s;
-  --motion-duration-slow:    0.48s;
-  --motion-duration-slower:  0.6s;
-  --motion-duration-glacial: 1s;
-  --motion-easing-standard:  cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-easing-enter:     cubic-bezier(0.19, 1, 0.22, 1);
-  --motion-easing-leave:     cubic-bezier(0.7, 0, 0.84, 0);
-  --motion-easing-spring:    cubic-bezier(0.22, 1.4, 0.36, 1);
-  --motion-easing-spark:     cubic-bezier(0.4, 0, 0.2, 1);
-  --motion-easing-swipe:     cubic-bezier(0.65, 0, 0.35, 1);
-  --motion-stagger-base:     0.36s;
-  --motion-stagger-interval: 0.05s;
+
+/* Endfield：短、硬、机械；不使用弹簧或持续装饰动画。 */
+
+/* ═══════════════════════════════════════════════════════════════════
+   Endfield structural motion
+   终末地主题的 transform / opacity /
+   clip-path / background-size 的一次性机械运动。
+
+   入场硬约束：「不能有卡顿感，不能有跳一下的感觉」——
+   所有入场 keyframes 必须单调推进（一次遮罩揭幕 + 一次到位），
+   禁止回弹、二次位移、中途反向的 clip-path 帧。
+   揭幕手法参考塞壬唱片官网：clip-path: inset() 遮罩 + 无过冲缓动
+   cubic-bezier(0.22, 0.8, 0.2, 1)。
+   ═══════════════════════════════════════════════════════════════════ */
+@keyframes ef-veil-down {
+  0%   { clip-path: inset(0 0 100% 0); opacity: 0; }
+  100% { clip-path: inset(0); opacity: 1; }
+}
+
+@keyframes ef-veil-up {
+  0%   { clip-path: inset(100% 0 0 0); opacity: 0; }
+  100% { clip-path: inset(0); opacity: 1; }
+}
+
+@keyframes ef-veil-right {
+  0%   { clip-path: inset(0 100% 0 0); opacity: 0; }
+  100% { clip-path: inset(0); opacity: 1; }
+}
+
+@keyframes ef-page-fade {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+/* 卡片/弹窗：位移淡入（无过冲）。用 backwards 填充，
+   动画结束后不残留 transform，避免长期创建包含块。 */
+@keyframes ef-rise-in {
+  0%   { opacity: 0; transform: translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ef-control-charge {
+  0% { background-size: 0 100%; }
+  100% { background-size: 100% 100%; }
+}
+
+html[data-theme^="endfield-"] .rc-title-bar {
+  animation: ef-veil-down 260ms var(--motion-easing-enter) backwards;
+}
+
+html[data-theme^="endfield-"] .rc-sub-sidebar {
+  animation: ef-veil-right 320ms var(--motion-easing-enter) 30ms backwards;
+}
+
+html[data-theme^="endfield-"] .rc-sub-func-btn {
+  transition: color 100ms linear,
+              border-color 160ms var(--motion-easing-standard),
+              background-size 280ms var(--motion-easing-leave),
+              transform 100ms var(--motion-easing-leave);
+}
+
+html[data-theme^="endfield-"] .rc-sub-func-btn:active {
+  transform: translateY(1px);
+}
+
+html[data-theme^="endfield-"] :is(
+  .local-music,
+  .my-playlist,
+  .play-history,
+  .play-stats,
+  .diary-page,
+  .music-timeline,
+  .album-detail,
+  .playlist-detail,
+  .settings-page
+):not(.entered) {
+  opacity: 0;
+}
+
+html[data-theme^="endfield-"] :is(
+  .local-music,
+  .my-playlist,
+  .play-history,
+  .play-stats,
+  .diary-page,
+  .music-timeline,
+  .album-detail,
+  .playlist-detail,
+  .settings-page
+).entered {
+  animation: ef-page-fade 200ms linear both;
+}
+
+html[data-theme^="endfield-"] .detail-container:not(.entered) { opacity: 0; }
+html[data-theme^="endfield-"] .detail-container.entered {
+  animation: ef-page-fade 200ms linear both;
+}
+
+html[data-theme^="endfield-"] .entered :is(
+  .local-header,
+  .playlist-header,
+  .history-header,
+  .stats-header,
+  .diary-header,
+  .tl-header,
+  .detail-header,
+  .sp-header
+) {
+  animation: ef-veil-down 200ms var(--motion-easing-enter) 50ms both;
+}
+
+html[data-theme^="endfield-"] .entered :is(
+  .local-toolbar,
+  .playlist-toolbar,
+  .diary-toolbar,
+  .tl-toolbar,
+  .detail-toolbar,
+  .sp-tabs
+) {
+  animation: ef-veil-down 200ms var(--motion-easing-enter) 90ms both;
+}
+
+/* 弹窗 / 抽屉：位移淡入（替换默认 scale 入场，无回弹、不占用 clip-path） */
+html[data-theme^="endfield-"] :is(.about-modal, .rc-select-drawer, .modal-content) {
+  animation: ef-rise-in 220ms var(--motion-easing-enter) backwards;
+}
+
+/* 列表行：hover 位移与底色改为一档机械推进，避免瞬时跳变 */
+html[data-theme^="endfield-"] :is(.song-item, .local-item-hover, .playlist-option, .diary-song) {
+  transition: background-size 220ms var(--motion-easing-swipe),
+              color 140ms linear,
+              transform 180ms var(--motion-easing-enter);
+}
+
+html[data-theme^="endfield-"] :is(.rc-global-btn, .sp-btn, .tab-toggle, .report-type-btn, .control-btn):active {
+  transform: translateY(1px) scaleX(0.985);
+  transition-duration: 100ms;
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -130,11 +248,10 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   Ornate（华丽）
-   —— 不再有页面级「装饰 token / 装饰 keyframes」。
-   Ornate 的视觉 = ① 更慢的动效节奏（上面的 :root.motion-ornate 时长 / easing 覆盖）
-   + ② 「界面几何重构」转场（UI → Geometry → Core，实现于 SpectrumTransition.vue，视为成品）。
-   各业务页面不再添加 ornate 装饰；classic 与共享 keyframes 不受影响。
+   Ornate（华丽动画）
+   —— 只定义更舒展的时长、缓动和错峰节奏。
+   蕾丝、边框、构图等视觉装饰归 ornate-light / ornate-dark 主题管理。
+   华丽主题统一决定装饰与动效。
    ═══════════════════════════════════════════════════════════════════ */
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -158,6 +275,123 @@
   50%      { opacity: 0.8; }
 }
 
+/* 按页眉、工具区和内容分层。列表及虚拟网格整组入场，滚进视口的行不会重播。 */
+:root {
+  --scene-enter: theme-classic-in;
+  --scene-panel: theme-classic-in;
+  --scene-press: theme-classic-press;
+  --scene-press-time: 140ms;
+  --scene-signal: theme-classic-signal;
+  --scene-signal-time: 170ms;
+  --scene-duration: 200ms;
+  --scene-beat: 30ms;
+}
+
+
+
+@keyframes theme-classic-in {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+@keyframes theme-ornate-in {
+  from { opacity: 0.35; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes theme-ornate-panel {
+  from { opacity: 0.35; translate: 0 -8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes theme-endfield-in {
+  0% { opacity: 0.35; translate: -9px 0; }
+  72% { opacity: 1; translate: -2px 0; }
+  100% { opacity: 1; translate: 0 0; }
+}
+@keyframes theme-endfield-panel {
+  from { opacity: 0.4; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes theme-classic-press {
+  50% { scale: 0.97; }
+}
+@keyframes theme-ornate-press {
+  50% { scale: 0.96; opacity: 0.8; }
+}
+@keyframes theme-endfield-press {
+  50% { translate: 0 2px; scale: 0.98 1; }
+}
+
+@keyframes theme-classic-signal {
+  from { opacity: 0.62; }
+  to { opacity: 1; }
+}
+@keyframes theme-ornate-signal {
+  0% { opacity: 0.55; scale: 0.88; rotate: -7deg; }
+  48% { opacity: 1; scale: 1.14; rotate: 3deg; }
+  100% { opacity: 1; scale: 1; rotate: 0deg; }
+}
+@keyframes theme-endfield-signal {
+  0% { opacity: 0.55; translate: -4px 0; }
+  50% { opacity: 1; translate: 2px 0; }
+  100% { opacity: 1; translate: 0 0; }
+}
+
+@keyframes theme-list-press {
+  50% { opacity: 0.72; }
+}
+
+@keyframes theme-cockpit-in {
+  from { opacity: 0.4; translate: 0 4px; }
+  68% { opacity: 1; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes theme-cockpit-click {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.55; }
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme] .entered :is(.local-header, .playlist-header, .history-header, .stats-header,
+      .diary-header, .tl-header, .detail-header, .sp-header) {
+    animation: var(--scene-enter) var(--scene-duration) var(--motion-easing-enter) backwards;
+  }
+  html[data-theme] .entered :is(.local-toolbar, .playlist-toolbar, .history-toolbar, .diary-toolbar,
+      .tl-toolbar, .detail-toolbar, .sp-tabs, .player-controls, .view-tabs, .folder-strip) {
+    animation: var(--scene-enter) var(--scene-duration) var(--motion-easing-enter) var(--scene-beat) backwards;
+  }
+  html[data-theme] .entered :is(.song-list, .playlist-list, .diary-cards, .sp-panel-card,
+      .lyrics-frame, .stat-card, .report-card) {
+    animation: var(--scene-enter) var(--scene-duration) var(--motion-easing-enter) calc(2 * var(--scene-beat)) backwards;
+  }
+  html[data-theme] :is(.about-modal, .rc-select-drawer, .modal-content, .playlist-select-popup, .rc-global-player) {
+    animation: var(--scene-panel) var(--scene-duration) var(--motion-easing-enter) backwards;
+  }
+  html[data-theme] :is(button, .album-cover):not(:disabled, .rc-title-bar button):active {
+    animation: var(--scene-press) var(--scene-press-time) var(--motion-easing-standard);
+  }
+
+  /* 只给正在操作的控件播反馈，其他图标保持静止。 */
+  html[data-theme] :is(.rc-sub-func-btn, .rc-global-btn, .control-btn, .song-btn,
+      .mode-btn, .list-btn, .desktop-lyric-btn):not(:disabled):is(:hover, :focus-visible) > svg {
+    animation: var(--scene-signal) var(--scene-signal-time) var(--motion-easing-enter);
+  }
+
+  html[data-theme] :is(.view-tabs, .sp-tabs, .sys-option-toggle) > .active {
+    animation: var(--scene-signal) var(--scene-signal-time) var(--motion-easing-enter);
+  }
+
+  html[data-theme] :is(.song-item, .view-card, .playlist-item, .playlist-option,
+      .diary-song, .diary-card, .stat-card, .report-card):active,
+  html[data-theme] :is(.song-item, .view-card, .playlist-item, .playlist-option,
+      .diary-song, .diary-card, .stat-card, .report-card) button:not(:disabled):active {
+    animation: theme-list-press var(--scene-press-time) var(--motion-easing-standard);
+  }
+  html[data-theme] :is(.song-item, .view-card, .playlist-item, .playlist-option,
+      .diary-song, .diary-card, .stat-card, .report-card) button:is(:hover, :focus-visible) > svg {
+    animation-name: theme-classic-signal;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════
    Reduced Motion：降低旋转 / 呼吸 / 微位移 / 慢速结构动画（把常态时间尺度拉到近乎静止），
    但保留状态变化、Focus 与必要反馈（不粗暴删光所有动画）。
@@ -167,5 +401,44 @@
     --motion-ambient:          0;
     --motion-time-ambient:     3600s;
     --motion-time-structural:  3600s;
+  }
+
+  html[data-theme^="endfield-"] :is(
+    .rc-title-bar,
+    .rc-sub-sidebar,
+    .local-music,
+    .my-playlist,
+    .play-history,
+    .play-stats,
+    .diary-page,
+    .music-timeline,
+    .album-detail,
+    .playlist-detail,
+    .settings-page,
+    .detail-container,
+    .local-header,
+    .playlist-header,
+    .history-header,
+    .stats-header,
+    .diary-header,
+    .tl-header,
+    .detail-header,
+    .sp-header,
+    .local-toolbar,
+    .playlist-toolbar,
+    .diary-toolbar,
+    .tl-toolbar,
+    .detail-toolbar,
+    .sp-tabs,
+    .report-card,
+    .stat-card,
+    .diary-card,
+    .playlist-item,
+    .view-card
+  ) {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
   }
 }

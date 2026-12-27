@@ -1,0 +1,183 @@
+/* 同一组件几何，不同主题的材质、刻度与状态。 */
+:root[data-theme] {
+  --skin-edge: var(--border-color);
+  --skin-accent: var(--progress-fill);
+  --skin-focus: var(--btn-hover-bg);
+  --skin-control: var(--bg-secondary);
+  --skin-dialog-art: none;
+  --skin-track-art: none;
+  --skin-lyric-art: none;
+  --skin-detail-art: none;
+  --skin-detail-rule: var(--skin-edge);
+  --skin-lyric-font: inherit;
+  --skin-ink: var(--text-primary);
+  --skin-highlight: var(--btn-hover-bg);
+  --skin-highlight-ink: var(--btn-hover-text);
+  --skin-line: color-mix(in srgb, var(--skin-edge) 45%, transparent);
+  --skin-tint: color-mix(in srgb, var(--skin-accent) 10%, var(--bg-secondary));
+}
+
+
+
+
+
+/* 颜色和边线区分主题，按钮内部维持单一、清楚的表面。 */
+:root[data-theme] :is(.control-btn, .mode-btn, .list-btn, .desktop-lyric-btn, .song-btn,
+    .rc-close-btn, .rc-confirm-btn, .rc-global-btn, .tl-entry-btn, .sp-btn, .tab-toggle) {
+  border-color: var(--skin-edge);
+}
+:root[data-theme] :is(.control-btn, .mode-btn, .list-btn, .desktop-lyric-btn, .song-btn,
+    .rc-close-btn, .rc-global-btn, .tl-entry-btn, .sp-btn, .tab-toggle):not(:disabled, :hover, :active, .active, .playing, .play-all-btn, [aria-pressed="true"]) {
+  background-color: var(--skin-control);
+}
+:root[data-theme] .play-all-btn:not(:disabled, :hover, :active) {
+  background-color: var(--skin-ink);
+  color: var(--bg-primary);
+}
+:root[data-theme] :is(button, .control-btn, .mode-btn, .list-btn, .desktop-lyric-btn, .song-btn, .rc-close-btn,
+    .rc-confirm-btn, .rc-global-btn, .sp-btn, .tab-toggle):focus-visible {
+  outline: 2px solid var(--skin-focus);
+  outline-offset: -2px;
+}
+:root[data-theme] :is(.control-btn, .mode-btn, .list-btn, .desktop-lyric-btn, .tab-toggle, .sp-btn):is(.active, [aria-pressed="true"]) {
+  box-shadow: inset 0 -2px 0 var(--skin-focus);
+}
+
+.rc-action-panel {
+  color: var(--skin-ink, var(--text-primary));
+  background: var(--bg-secondary);
+  background-image: var(--skin-dialog-art);
+  background-position: right top;
+  background-repeat: no-repeat;
+  background-size: min(18%, 84px) 100%;
+  border: 1px solid var(--skin-edge, var(--border-color));
+  box-shadow: inset 0 0 0 1px var(--skin-line), 0 7px 22px #0003;
+}
+
+.rc-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 28px;
+  padding: 3px 8px;
+  color: var(--skin-ink, var(--text-primary));
+  background: var(--skin-control, var(--bg-secondary));
+  border: 1px solid var(--skin-edge, var(--border-color));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--motion-btn-hover);
+}
+.rc-action-btn:not(:disabled):is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
+  color: var(--skin-highlight-ink, var(--btn-hover-text));
+  background-color: var(--skin-highlight, var(--btn-hover-bg));
+}
+.rc-action-btn.rc-action-icon { inline-size: 28px; block-size: 28px; flex: 0 0 auto; padding: 0; }
+.rc-action-btn svg { inline-size: 15px; block-size: 15px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; }
+
+:root[data-theme] :is(.rc-progress-track, .rc-volume-track, .progress-track) {
+  border-color: var(--skin-edge);
+  background-color: var(--progress-bg);
+  background-image: var(--skin-track-art);
+}
+:root[data-theme] :is(.rc-progress-fill, .rc-volume-fill, .progress-fill) {
+  background-color: var(--skin-accent);
+}
+:root[data-theme] :is(.rc-progress-bar-container, .rc-volume-bar-container, .progress-bar-container):focus-within {
+  outline: 1px solid var(--skin-focus);
+}
+:root[data-theme] :is(.rc-tooltip, .rc-seek-label, .sd-seek-label, .rc-volume-label) {
+  background-color: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  border-color: var(--skin-edge);
+}
+
+:root[data-theme] :is(.rc-select-drawer, .about-modal, .modal-content, .playlist-select-popup,
+    .sp-panel-card, .report-card, .stat-card, .diary-card) {
+  background-color: var(--bg-secondary);
+  border-color: var(--skin-edge);
+}
+:root[data-theme] :is(.rc-select-drawer, .about-modal, .modal-content, .playlist-select-popup) {
+  background-image: var(--skin-dialog-art);
+  background-repeat: no-repeat;
+  background-position: right top;
+  background-size: min(18%, 84px) 100%;
+}
+:root[data-theme] :is(.rc-search-input, .sort-order-input, .search-input, .name-input, select, textarea) {
+  background-color: var(--bg-secondary);
+  color: var(--skin-ink);
+  border-color: var(--skin-edge);
+  accent-color: var(--skin-accent);
+}
+:root[data-theme] :is(.song-item.playing, .rc-select-item.active, .playlist-option.active, .view-card.selected) {
+  box-shadow: inset 2px 0 0 var(--skin-accent), inset 0 -1px 0 var(--skin-line);
+}
+:root[data-theme] :is(.rc-select-header, .about-header, .modal-header) {
+  box-shadow: inset 0 -1px 0 var(--skin-line);
+}
+:root[data-theme] :is(.song-item:not(.playing), .rc-select-item:not(.active), .playlist-option:not(.active)):hover {
+  border-color: var(--skin-edge);
+}
+:root[data-theme] :is(.rc-select-footer, .detail-toolbar, .local-toolbar, .playlist-toolbar, .history-toolbar) {
+  box-shadow: inset 0 -1px 0 var(--skin-line);
+}
+:root[data-theme] :is(.song-meta, .song-stats, .rc-item-extra, .rc-item-time) {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme] :is(.lyrics-frame, .lyrics-fullscreen) {
+  background-color: var(--bg-primary);
+  background-image: var(--skin-lyric-art);
+  box-shadow: inset 0 0 0 1px var(--skin-line);
+}
+:root[data-theme] :is(.lyrics-container, .lyrics-fullscreen-container, .spectrum-overlay .lyrics) {
+  font-family: var(--skin-lyric-font);
+}
+:root[data-theme] .lyrics-container p.active {
+  color: var(--skin-highlight-ink);
+}
+:root[data-theme] .lyrics-container p.active::before {
+  background-color: var(--skin-highlight);
+}
+:root[data-theme] .lyrics-fullscreen-container p.active {
+  color: var(--skin-ink);
+}
+:root[data-theme] .lyrics-fullscreen-container p.active::before {
+  background-color: var(--skin-tint);
+}
+
+/* 歌曲详情保持原左右栏和面板尺寸，材质与控制表面跟随当前主题。 */
+:root[data-theme] .song-detail {
+  background-color: var(--bg-primary);
+  background-image: var(--skin-detail-art);
+  color: var(--skin-ink);
+}
+:root[data-theme] .song-detail .song-title {
+  color: var(--skin-ink);
+}
+:root[data-theme] .song-detail .song-artist {
+  color: color-mix(in srgb, var(--skin-ink) 78%, var(--skin-accent));
+}
+:root[data-theme] .song-detail .album-cover {
+  background-color: var(--skin-control);
+  border-color: var(--skin-edge);
+  box-shadow: 0 0 0 1px var(--skin-line);
+}
+:root[data-theme] .song-detail .album-cover:is(:hover, :focus-visible) {
+  border-color: var(--skin-detail-rule);
+  outline-color: var(--skin-detail-rule);
+}
+:root[data-theme] .song-detail :is(.song-stats, .song-meta span) {
+  background-color: var(--bg-secondary);
+  border-color: var(--skin-edge);
+  box-shadow: inset 2px 0 0 var(--skin-detail-rule);
+}
+:root[data-theme] .song-detail .song-meta {
+  opacity: 0.8;
+}
+:root[data-theme] .song-detail .player-controls .play-btn:not(:disabled) {
+  box-shadow: inset 0 -2px 0 var(--skin-detail-rule);
+}

@@ -204,8 +204,6 @@ onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading)
 .rc-global-btn { height: 36px; padding: 0 14px; border: 2px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); display: flex; align-items: center; gap: 6px; cursor: pointer; transition: var(--motion-btn-hover); }
 .rc-global-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; }
 .rc-global-btn:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); transform: translateY(-1px); }
-.play-all-btn { background: var(--border-color); color: var(--bg-primary); }
-.play-all-btn:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
 .song-list { margin: 0; }
 .song-item {
   height: 52px; display: flex; align-items: center;
@@ -215,10 +213,10 @@ onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading)
 .song-item::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
   background: var(--btn-hover-bg);
-  transform: scaleX(0); transform-origin: center;
-  transition: transform var(--motion-duration-slow) var(--motion-easing-ease);
+  clip-path: inset(0 50%);
+  transition: clip-path var(--motion-duration-slow) var(--motion-easing-ease);
 }
-.song-item:hover::before { transform: scaleX(1); }
+.song-item:hover::before { clip-path: inset(0); }
 .song-item:hover { color: var(--btn-hover-text); }
 .song-item.selected {
   background: var(--btn-hover-bg);
@@ -289,8 +287,8 @@ onMounted(async () => { if (!localMusicStore.loaded && !localMusicStore.loading)
 .modal-footer { display: flex; justify-content: flex-end; gap: 12px; padding: 16px; border-top: 2px solid var(--border-color); }
 
 /* ── 加入歌单弹窗：四角蝙蝠 ── */
-html[data-motion="ornate"] .modal-content { position: relative; }
-html[data-motion="ornate"] .modal-content::after {
+html[data-theme^="ornate-"] .modal-content { position: relative; }
+html[data-theme^="ornate-"] .modal-content::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -306,14 +304,13 @@ html[data-motion="ornate"] .modal-content::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(225 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") left bottom / 16px 16px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 16px 16px no-repeat;
   opacity: 0.6;
-  animation: ad-mbat 5s ease-in-out infinite;
 }
 @keyframes ad-mbat {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 .btn-cancel, .btn-confirm { padding: 6px 16px; border: 2px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); cursor: pointer; font-size: 13px; transition: var(--motion-btn-hover); }
 .btn-cancel:hover, .btn-confirm:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
@@ -409,21 +406,19 @@ html[data-motion="ornate"] .modal-content::after {
 .entered .song-item { opacity: 1; transform: translateX(0); }
 
 /* ══ Ornate：歌曲列表项（对齐 PlayStats 样板）══ */
-html[data-motion="ornate"] .song-item {
-  opacity: 0; transform: scaleX(0);
-  transform-origin: center;
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
-              transform var(--motion-duration-slow) var(--motion-easing-enter);
+html[data-theme^="ornate-"] .song-item {
+  opacity: 1;
+  transform: none;
+  transition: none;
 }
-html[data-motion="ornate"] .entered .song-item { opacity: 1; transform: scaleX(1); }
 
-html[data-motion="ornate"] .song-item::before,
-html[data-motion="ornate"] .song-item:hover::before { display: none; }
-html[data-motion="ornate"] .song-item::after {
+html[data-theme^="ornate-"] .song-item::before,
+html[data-theme^="ornate-"] .song-item:hover::before { display: none; }
+html[data-theme^="ornate-"] .song-item::after {
   content: '';
   position: absolute; inset: 0 -18px; z-index: -1;
   pointer-events: none;
-  background-color: #c0392b;
+  background-color: var(--ornate-hover-overlay);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(-90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E");
@@ -432,24 +427,24 @@ html[data-motion="ornate"] .song-item::after {
   background-size: auto 100%, auto 100%;
   clip-path: inset(0 50% 0 50%);
   opacity: 0;
-  transition: opacity 0s, clip-path var(--motion-duration-glacial) var(--motion-easing-enter);
+  transition: opacity 0s, clip-path 340ms var(--motion-easing-enter);
 }
-html[data-motion="ornate"] .song-item:hover::after {
+html[data-theme^="ornate-"] .song-item:hover::after {
   opacity: 1;
   clip-path: inset(0 0 0 0);
 }
 
 /* ══ Ornate：详情头部 + 封面方块装饰（对齐 PlayStats 样板）══ */
 /* ── 鸢尾花纹（明暗两套，祖先 .theme-dark 切换） ── */
-html[data-motion="ornate"] .album-detail {
+html[data-theme^="ornate-"] .album-detail {
   --ad-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
-html[data-motion="ornate"] .album-detail.theme-dark {
+html[data-theme^="ornate-"] .album-detail.theme-dark {
   --ad-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23fff'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* 头部：外蕾丝内衬框 + 左侧 3 鸢尾（下分割线 ::after 已有，不动） */
-html[data-motion="ornate"] .detail-header::before {
+html[data-theme^="ornate-"] .detail-header::before {
   content: '';
   position: absolute; inset: 6px;
   pointer-events: none;
@@ -463,10 +458,9 @@ html[data-motion="ornate"] .detail-header::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%, 14px 14px, 14px 14px, 14px 14px;
   background-position: 0 0, 0 100%, 0 0, 100% 0, 12px 20%, 12px 50%, 12px 80%;
   opacity: 0;
-  animation: ad-lace 8s linear infinite;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
-html[data-motion="ornate"] .entered .detail-header::before { opacity: 0.5; }
+html[data-theme^="ornate-"] .entered .detail-header::before { opacity: 0.5; }
 
 
 @keyframes ad-lace {
@@ -478,14 +472,14 @@ html[data-motion="ornate"] .entered .detail-header::before { opacity: 0.5; }
 @keyframes ad-bat {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
 /* 封面方块：蕾丝内衬 + 四角蝙蝠（缩放入场） */
-html[data-motion="ornate"] .playlist-cover { position: relative; }
-html[data-motion="ornate"] .playlist-cover::before {
+html[data-theme^="ornate-"] .playlist-cover { position: relative; }
+html[data-theme^="ornate-"] .playlist-cover::before {
   content: '';
   position: absolute; inset: 3px;
   pointer-events: none;
@@ -498,11 +492,10 @@ html[data-motion="ornate"] .playlist-cover::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
   opacity: 0;
-  animation: ad-lace 8s linear infinite;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
-html[data-motion="ornate"] .entered .playlist-cover::before { opacity: 0.4; }
-html[data-motion="ornate"] .playlist-cover::after {
+html[data-theme^="ornate-"] .entered .playlist-cover::before { opacity: 0.4; }
+html[data-theme^="ornate-"] .playlist-cover::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -522,17 +515,16 @@ html[data-motion="ornate"] .playlist-cover::after {
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
               transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
 }
-html[data-motion="ornate"] .entered .playlist-cover::after {
+html[data-theme^="ornate-"] .entered .playlist-cover::after {
   opacity: 0.65;
   transform: scale(1);
-  animation: ad-bat 5s ease-in-out infinite;
 }
 
 /* 按钮：hover 反色 + 四边 currentColor 延展（对齐设置页） */
-html[data-motion="ornate"] .back-btn,
-html[data-motion="ornate"] .detail-toolbar .rc-global-btn { position: relative; }
-html[data-motion="ornate"] .back-btn::before,
-html[data-motion="ornate"] .detail-toolbar .rc-global-btn::before {
+html[data-theme^="ornate-"] .back-btn,
+html[data-theme^="ornate-"] .detail-toolbar .rc-global-btn { position: relative; }
+html[data-theme^="ornate-"] .back-btn::before,
+html[data-theme^="ornate-"] .detail-toolbar .rc-global-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -548,13 +540,13 @@ html[data-motion="ornate"] .detail-toolbar .rc-global-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .back-btn:hover::before,
-html[data-motion="ornate"] .detail-toolbar .rc-global-btn:hover::before {
+html[data-theme^="ornate-"] .back-btn:hover::before,
+html[data-theme^="ornate-"] .detail-toolbar .rc-global-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 /* ══ Ornate：歌曲列表小按钮四边 currentColor 延展 ══ */
-html[data-motion="ornate"] .song-btn { position: relative; }
-html[data-motion="ornate"] .song-btn::before {
+html[data-theme^="ornate-"] .song-btn { position: relative; }
+html[data-theme^="ornate-"] .song-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -570,7 +562,7 @@ html[data-motion="ornate"] .song-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .song-btn:hover::before {
+html[data-theme^="ornate-"] .song-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

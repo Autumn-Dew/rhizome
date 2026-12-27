@@ -16,6 +16,8 @@ declare module 'vue' {
     DesktopLyrics: typeof import('./src/components/lyrics/DesktopLyrics.vue')['default']
     FavoriteButton: typeof import('./src/components/common/FavoriteButton.vue')['default']
     GlobalPlayer: typeof import('./src/components/player/GlobalPlayer.vue')['default']
+    ImmersiveSongPicker: typeof import('./src/components/player/ImmersiveSongPicker.vue')['default']
+    PageEntranceArtwork: typeof import('./src/components/player/PageEntranceArtwork.vue')['default']
     PlaybackControls: typeof import('./src/components/player/PlaybackControls.vue')['default']
     ProgressBar: typeof import('./src/components/player/ProgressBar.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
@@ -24,7 +26,11 @@ declare module 'vue' {
     SpectrumOverlay: typeof import('./src/components/player/SpectrumOverlay.vue')['default']
     SpectrumTransition: typeof import('./src/components/player/SpectrumTransition.vue')['default']
     SplashOverlay: typeof import('./src/components/splash/SplashOverlay.vue')['default']
+    ThemeFlow: typeof import('./src/components/player/ThemeFlow.vue')['default']
+    ThemePreviewButton: typeof import('./src/components/player/ThemePreviewButton.vue')['default']
     Timestamp: typeof import('./src/components/player/Timestamp.vue')['default']
+    TrackActions: typeof import('./src/components/common/TrackActions.vue')['default']
+    UserManual: typeof import('./src/components/common/UserManual.vue')['default']
     VolumeControl: typeof import('./src/components/player/VolumeControl.vue')['default']
   }
 }

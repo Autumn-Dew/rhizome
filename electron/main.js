@@ -1,9 +1,16 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, globalShortcut, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, globalShortcut, shell, screen } = require('electron')
 const path = require('path')
 const os = require('os')
 const fs = require('fs/promises')
 const mm = require('music-metadata')
 const { createLogger } = require('./lib/logger.cjs')
+const { createActionChainShortcutRegistry } = require('./lib/action-chain-shortcuts.cjs')
+const { attachLyricsGuides } = require('./lib/lyrics-guides.cjs')
+const { DEFAULT_LYRICS_SNAP_DISTANCE, lyricsPosition, lyricsSnapDistance } = require('./lib/lyrics-position.mjs')
+const { writeReportFile } = require('./lib/report-file.cjs')
+const { isLibraryBackup, isLibraryPaths, isLibraryFolders, readLibraryList, readDataJson, replaceDataFiles } = require('./lib/data-files.cjs')
+const { upgradeBackupHistory } = require('./lib/legacy-data.mjs')
+const { MAX_THEME_PACK_BYTES, normalizeThemePack } = require('./lib/theme-pack.mjs')
 
 const DATA_DIR = path.join(app.getPath('userData'), 'data')
 
@@ -24,6 +31,7 @@ if (!gotTheLock) {
 let win = null
 let tray = null
 let lyricWindow = null
+let lyricGuides = null
 let lyricReady = false
 let lastLyricData = null
 let lastLockState = false
@@ -49,6 +57,13 @@ function createWindow() {
             // 光标音效由 mouseover 触发（非用户手势），需允许无手势播放音频
             autoplayPolicy: 'no-user-gesture-required',
         },
+    })
+
+    win.webContents.setWindowOpenHandler(({ url }) => {
+        if (url === 'https://space.bilibili.com/354567248') {
+            void shell.openExternal(url).catch(error => console.warn('[about] 无法打开 B 站主页', error))
+        }
+        return { action: 'deny' }
     })
 
     win.once('ready-to-show', () => {
@@ -141,27 +156,48 @@ ipcMain.on('update-tray-info', (_e, data) => {
 // ============================================================
 const LYRICS_POS_FILE = path.join(DATA_DIR, 'desktop-lyrics-pos.json')
 const LYRICS_LOCK_FILE = path.join(DATA_DIR, 'desktop-lyrics-lock.json')
+const LYRICS_SIZE = { width: 800, height: 100 }
+let lyricSnapDistance = DEFAULT_LYRICS_SNAP_DISTANCE
+let lastLyricsPosition = null
+
+function publishLyricsPosition({ offsetX, offsetY }) {
+    if (lastLyricsPosition?.offsetX === offsetX && lastLyricsPosition?.offsetY === offsetY) return
+    lastLyricsPosition = { offsetX, offsetY }
+    if (win && !win.isDestroyed()) win.webContents.send('desktop-lyrics-position-changed', lastLyricsPosition)
+}
+
+function saveLyricsPosition({ x, y }) {
+    try {
+        const io = require('node:fs')
+        io.mkdirSync(DATA_DIR, { recursive: true })
+        io.writeFileSync(LYRICS_POS_FILE, JSON.stringify({ x, y }), 'utf8')
+    } catch (error) {
+        console.warn('[lyrics] 无法保存窗口位置', error)
+    }
+}
+
+function readLyricsPosition() {
+    try {
+        const { x, y } = JSON.parse(require('node:fs').readFileSync(LYRICS_POS_FILE, 'utf8'))
+        if (Number.isInteger(x) && Number.isInteger(y)) return { x, y }
+    } catch {}
+    return null
+}
 
 function createLyricWindow() {
     if (lyricWindow && !lyricWindow.isDestroyed()) return
 
-    const { screen } = require('electron')
     const primaryDisplay = screen.getPrimaryDisplay()
     const { width: sw, height: sh } = primaryDisplay.workAreaSize
 
     // 恢复保存的位置，或默认屏幕居中偏下
-    let savedPos = null
-    try {
-        const raw = require('fs').readFileSync(LYRICS_POS_FILE, 'utf8')
-        savedPos = JSON.parse(raw)
-    } catch {}
+    const savedPos = readLyricsPosition()
 
-    const x = savedPos?.x ?? Math.round((sw - 800) / 2)
+    const x = savedPos?.x ?? Math.round((sw - LYRICS_SIZE.width) / 2)
     const y = savedPos?.y ?? 45
 
     lyricWindow = new BrowserWindow({
-        width: 800,
-        height: 100,
+        ...LYRICS_SIZE,
         x,
         y,
         frame: false,
@@ -192,19 +228,18 @@ function createLyricWindow() {
         lyricWindow?.setAlwaysOnTop(true, 'screen-saver')
     })
 
-    // 保存窗口位置
-    lyricWindow.on('moved', () => {
-        try {
-            const [wx, wy] = lyricWindow.getPosition()
-            require('fs').writeFileSync(LYRICS_POS_FILE, JSON.stringify({ x: wx, y: wy }), 'utf8')
-        } catch {}
-    })
-
     lyricWindow.on('closed', () => {
         lyricWindow = null
+        lyricGuides = null
         lyricReady = false
         lastLyricData = null
         lastLockState = false
+    })
+    lyricGuides = attachLyricsGuides(lyricWindow, {
+        isLocked: () => lastLockState,
+        getSnapDistance: () => lyricSnapDistance,
+        publishPosition: publishLyricsPosition,
+        savePosition: saveLyricsPosition,
     })
 
     // 初始隐藏，等待主窗口发送显示指令
@@ -224,23 +259,60 @@ ipcMain.on('hide-desktop-lyrics', () => {
     lyricWindow?.hide()
 })
 
-ipcMain.on('set-desktop-lyrics-lock', (_e, locked) => {
-    lastLockState = !!locked
-    // 持久化到文件，重启后恢复
-    try { require('fs').writeFileSync(LYRICS_LOCK_FILE, JSON.stringify(lastLockState), 'utf8') } catch {}
+ipcMain.on('set-desktop-lyrics-snap-distance', (event, distance) => {
+    if (event.sender !== win?.webContents) return
+    lyricSnapDistance = lyricsSnapDistance(distance)
+    lyricGuides?.update()
+})
+
+ipcMain.handle('get-desktop-lyrics-position', event => {
+    if (event.sender !== win?.webContents) return null
+    const saved = lyricGuides ? null : readLyricsPosition()
+    const bounds = saved ? { ...saved, ...LYRICS_SIZE } : null
+    if (!lyricGuides && !bounds) return lastLyricsPosition
+    const position = lyricGuides ? lyricGuides.currentPosition()
+        : lyricsPosition(bounds, screen.getDisplayMatching(bounds).bounds)
+    const { offsetX, offsetY } = position
+    return { offsetX, offsetY }
+})
+
+function applyDesktopLyricsLock(locked) {
+    lastLockState = locked
+    if (locked && lyricGuides) {
+        lyricGuides.hide()
+        publishLyricsPosition(lyricGuides.currentPosition())
+    }
+    else if (lyricWindow?.isVisible()) lyricGuides?.prepare()
     if (lyricWindow && !lyricWindow.isDestroyed()) {
         lyricWindow.setIgnoreMouseEvents(lastLockState, { forward: true })
         lyricWindow.webContents.send('desktop-lyrics-lock-changed', lastLockState)
     }
+}
+
+ipcMain.on('set-desktop-lyrics-lock', (_e, locked) => {
+    applyDesktopLyricsLock(!!locked)
+    try { require('fs').writeFileSync(LYRICS_LOCK_FILE, JSON.stringify(lastLockState), 'utf8') } catch {}
 })
 
-ipcMain.handle('get-desktop-lyrics-lock', () => {
+ipcMain.handle('get-desktop-lyrics-lock', (event, legacy) => {
     // 优先内存，回退文件
     if (lastLockState) return true
+    const io = require('node:fs')
     try {
-        const raw = require('fs').readFileSync(LYRICS_LOCK_FILE, 'utf8')
+        const raw = io.readFileSync(LYRICS_LOCK_FILE, 'utf8')
         lastLockState = JSON.parse(raw) === true
-    } catch {}
+    } catch (error) {
+        if (error.code !== 'ENOENT' || typeof legacy !== 'boolean' || event.sender !== win?.webContents) return lastLockState
+        try {
+            io.mkdirSync(DATA_DIR, { recursive: true })
+            io.writeFileSync(LYRICS_LOCK_FILE, JSON.stringify(legacy), { encoding: 'utf8', flag: 'wx' })
+            applyDesktopLyricsLock(legacy)
+        } catch (writeError) {
+            if (writeError.code === 'EEXIST') return JSON.parse(io.readFileSync(LYRICS_LOCK_FILE, 'utf8')) === true
+            console.warn('[lyrics] 旧歌词锁定状态写入失败，将在下次启动重试', writeError)
+            return legacy
+        }
+    }
     return lastLockState
 })
 
@@ -368,6 +440,8 @@ ipcMain.handle('select-audio-folder', async () => {
 // ============================================================
 const PATHS_FILE = path.join(DATA_DIR, 'music-paths.json')
 const FOLDERS_FILE = path.join(DATA_DIR, 'music-folders.json')
+const INDEX_FILE = path.join(DATA_DIR, 'music-index-v2.json')
+const ARTWORK_DIR = path.join(DATA_DIR, 'artwork')
 
 async function ensureDataDir() {
     try { await fs.mkdir(DATA_DIR, { recursive: true }) } catch (e) {
@@ -396,69 +470,204 @@ async function saveJsonFile(filePath, data) {
 }
 
 ipcMain.handle('load-music-paths', async () => {
-    return await loadJsonFile(PATHS_FILE, [])
+    return readLibraryList(PATHS_FILE, isLibraryPaths)
 })
 
-ipcMain.handle('save-music-paths', async (e, paths) => {
-    await saveJsonFile(PATHS_FILE, paths)
-    return true
+ipcMain.handle('load-music-index', async () => {
+    const start = performance.now()
+    const index = await loadJsonFile(INDEX_FILE, null)
+    logger?.info(`[timing] music index disk read ${Math.round(performance.now() - start)}ms`)
+    return index
+})
+
+ipcMain.handle('get-artwork-cache-dir', async () => {
+    await fs.mkdir(ARTWORK_DIR, { recursive: true })
+    return ARTWORK_DIR
+})
+
+ipcMain.on('library-visible', (event, timings) => {
+    if (event.sender !== win?.webContents) return
+    logger?.info(`[timing] app visible ${Number(timings?.shellMs)}ms, library painted ${Number(timings?.libraryMs)}ms`)
+})
+
+let libraryWrite = Promise.resolve()
+function queueLibraryWrite(operation) {
+    const write = libraryWrite.then(operation)
+    libraryWrite = write.catch(() => {})
+    return write
+}
+
+ipcMain.handle('save-music-index', (_event, index) =>
+    queueLibraryWrite(async () => {
+        await saveJsonFile(INDEX_FILE + '.tmp', index)
+        await fs.rename(INDEX_FILE + '.tmp', INDEX_FILE)
+    }))
+
+function saveLibraryChanges({ paths, folders }) {
+    return queueLibraryWrite(async () => {
+        const changes = []
+        if (paths !== undefined) {
+            if (!isLibraryPaths(paths)) throw new Error('Invalid music paths')
+            await readLibraryList(PATHS_FILE, isLibraryPaths)
+            changes.push([PATHS_FILE, paths])
+        }
+        if (folders !== undefined) {
+            if (!isLibraryFolders(folders)) throw new Error('Invalid music folders')
+            await readLibraryList(FOLDERS_FILE, isLibraryFolders)
+            changes.push([FOLDERS_FILE, folders])
+        }
+        if (!changes.length) return false
+        await ensureDataDir()
+        await replaceDataFiles(changes)
+        return true
+    })
+}
+
+ipcMain.handle('save-music-paths', (_event, paths) => saveLibraryChanges({ paths }))
+ipcMain.handle('save-music-library', (event, paths, folders) => {
+    if (event.sender !== win?.webContents) return false
+    return saveLibraryChanges({ paths, folders })
 })
 
 ipcMain.handle('load-music-folders', async () => {
-    return await loadJsonFile(FOLDERS_FILE, [])
+    return readLibraryList(FOLDERS_FILE, isLibraryFolders)
 })
 
-ipcMain.handle('save-music-folders', async (e, folders) => {
-    await saveJsonFile(FOLDERS_FILE, folders)
-    return true
-})
+ipcMain.handle('save-music-folders', (_event, folders) => saveLibraryChanges({ folders }))
 
 // ============================================================
 // 备份 / 恢复
 // ============================================================
-ipcMain.handle('backup-data', async (e, playlistData) => {
+ipcMain.handle('backup-data', async (_event, playlistData) => {
     const { canceled, filePath } = await dialog.showSaveDialog({
         title: '保存备份',
         defaultPath: 'rhizome-backup.json',
         filters: [{ name: 'JSON', extensions: ['json'] }]
     })
-    if (canceled || !filePath) return false
-    const [paths, folders] = await Promise.all([
-        loadJsonFile(PATHS_FILE, []),
-        loadJsonFile(FOLDERS_FILE, [])
-    ])
-    await saveJsonFile(filePath, {
-        paths, folders,
-        playlists: playlistData || {},
-        time: Date.now()
+    if (canceled || !filePath) return { ok: false, reason: 'cancelled' }
+    const resolved = path.resolve(filePath).toLowerCase()
+    if ([PATHS_FILE, FOLDERS_FILE, INDEX_FILE, LYRICS_LOCK_FILE, LYRICS_POS_FILE]
+        .some(file => path.resolve(file).toLowerCase() === resolved)) return { ok: false, reason: 'invalid' }
+    return queueLibraryWrite(async () => {
+        const paths = await readLibraryList(PATHS_FILE, isLibraryPaths)
+        const folders = await readLibraryList(FOLDERS_FILE, isLibraryFolders)
+        const playlists = { ...playlistData }
+        playlists.rhizome_desktop_lyrics_locked = String(await readDataJson(LYRICS_LOCK_FILE, lastLockState) === true)
+        const snapshot = { paths, folders, playlists, time: Date.now() }
+        if (!isLibraryBackup(snapshot)) return { ok: false, reason: 'invalid' }
+        await replaceDataFiles([[filePath, snapshot]])
+        return { ok: true }
     })
-    return true
 })
 
-ipcMain.handle('restore-data', async () => {
+let selectedBackup = null
+let restoreRequest = 0
+ipcMain.handle('restore-data', async (event, token) => {
+    if (event.sender !== win?.webContents) return { ok: false, reason: 'invalid' }
+    if (token !== undefined) {
+        const pending = selectedBackup
+        selectedBackup = null
+        if (!pending || pending.token !== token) return { ok: false, reason: 'invalid' }
+        const { data } = pending
+        return queueLibraryWrite(async () => {
+            const changes = [[PATHS_FILE, data.paths], [FOLDERS_FILE, data.folders || []], [INDEX_FILE, []]]
+            const restoreLock = data.playlists && Object.hasOwn(data.playlists, 'rhizome_desktop_lyrics_locked')
+            const locked = data.playlists?.rhizome_desktop_lyrics_locked === 'true'
+            if (restoreLock) changes.push([LYRICS_LOCK_FILE, locked])
+            await ensureDataDir()
+            await replaceDataFiles(changes)
+            if (restoreLock) applyDesktopLyricsLock(locked)
+            return { ok: true }
+        })
+    }
+
+    selectedBackup = null
     const { canceled, filePaths } = await dialog.showOpenDialog({
         title: '选择备份文件',
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['openFile']
     })
-    if (canceled || !filePaths.length) return { ok: false }
+    if (canceled || !filePaths.length) return { ok: false, reason: 'cancelled' }
     const data = await loadJsonFile(filePaths[0], null)
-    if (!data || !data.paths) return { ok: false }
-    await saveJsonFile(PATHS_FILE, data.paths)
-    if (data.folders) await saveJsonFile(FOLDERS_FILE, data.folders)
-    return { ok: true, playlists: data.playlists || null }
+    if (!isLibraryBackup(data)) return { ok: false, reason: 'invalid' }
+    data.playlists = upgradeBackupHistory(data.playlists)
+    selectedBackup = { token: ++restoreRequest, data }
+    return { ok: true, token: selectedBackup.token, playlists: data.playlists || null }
 })
 
-// 保存定时报告 PNG
-ipcMain.handle('save-report-file', async (e, dirPath, filename, base64Data) => {
+// 主题文件通过用户选择的路径导入、导出。
+ipcMain.handle('import-theme-pack', async (event) => {
+    if (event.sender !== win?.webContents) return { ok: false, reason: 'unavailable' }
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+        title: '导入 Rhizome 主题', filters: [{ name: 'Rhizome 主题', extensions: ['json'] }], properties: ['openFile'],
+    })
+    if (canceled || !filePaths.length) return { ok: false, reason: 'cancelled' }
     try {
-        await fs.mkdir(dirPath, { recursive: true })
-        const filePath = path.join(dirPath, filename)
-        const buf = Buffer.from(base64Data, 'base64')
-        await fs.writeFile(filePath, buf)
-        return true
-    } catch { return false }
+        const file = await fs.open(filePaths[0], 'r')
+        let contents
+        try {
+            const size = await file.stat()
+            if (!size.isFile() || size.size > MAX_THEME_PACK_BYTES) return { ok: false, reason: 'invalid', message: '请选用不超过 32 KiB 的主题 JSON 文件' }
+            const bytes = Buffer.alloc(MAX_THEME_PACK_BYTES + 1)
+            let length = 0
+            while (length < bytes.length) {
+                const { bytesRead } = await file.read(bytes, length, bytes.length - length, null)
+                if (!bytesRead) break
+                length += bytesRead
+            }
+            if (length > MAX_THEME_PACK_BYTES) return { ok: false, reason: 'invalid', message: '主题文件超过 32 KiB' }
+            contents = bytes.toString('utf8', 0, length).replace(/^\uFEFF/, '')
+        } finally {
+            await file.close()
+        }
+        try {
+            return { ok: true, pack: normalizeThemePack(JSON.parse(contents)) }
+        } catch (error) {
+            const message = error instanceof SyntaxError ? '主题文件不是有效的 JSON' : error.message
+            return { ok: false, reason: 'invalid', message }
+        }
+    } catch {
+        return { ok: false, reason: 'unavailable', message: '无法读取主题文件' }
+    }
 })
+
+async function saveThemeResource(options, contents) {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, options)
+    if (canceled || !filePath) return { ok: false, reason: 'cancelled' }
+    const staging = await fs.mkdtemp(path.join(path.dirname(filePath), '.rhizome-theme-'))
+    const stagedFile = path.join(staging, 'export')
+    try {
+        await fs.writeFile(stagedFile, contents, 'utf8')
+        await fs.rename(stagedFile, filePath)
+    } finally {
+        await fs.unlink(stagedFile).catch(() => {})
+        await fs.rmdir(staging).catch(() => {})
+    }
+    return { ok: true }
+}
+
+ipcMain.handle('export-theme-pack', async (event, value) => {
+    if (event.sender !== win?.webContents) return { ok: false, reason: 'unavailable' }
+    const pack = normalizeThemePack(value)
+    return saveThemeResource({
+        title: '保存 Rhizome 主题', defaultPath: pack.id + '.rhizome-theme.json',
+        filters: [{ name: 'Rhizome 主题', extensions: ['json'] }],
+    }, JSON.stringify(pack, null, 2) + '\n')
+})
+
+ipcMain.handle('export-theme-guide', async (event, markdown) => {
+    if (event.sender !== win?.webContents || typeof markdown !== 'string' || Buffer.byteLength(markdown) > 262_144) {
+        return { ok: false, reason: 'invalid' }
+    }
+    return saveThemeResource({
+        title: '保存主题编写规范', defaultPath: 'Rhizome-theme-authoring.md',
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+    }, markdown)
+})
+
+// 手动与自动报告通过同一入口写入 PNG。
+ipcMain.handle('save-report-file', (event, dirPath, filename, base64Data) =>
+    event.sender === win?.webContents && writeReportFile(dirPath, filename, base64Data))
 
 ipcMain.handle('select-report-dir', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -476,29 +685,32 @@ ipcMain.handle('open-path', async (e, p) => {
 // ============================================================
 // 开机自启
 // ============================================================
-ipcMain.handle('get-auto-launch', () => {
-    return app.getLoginItemSettings().openAtLogin
+function loginItemOptions() {
+    return process.platform === 'win32' && !app.isPackaged ? { path: process.execPath, args: [app.getAppPath()] } : {}
+}
+
+ipcMain.handle('get-auto-launch', () => app.getLoginItemSettings(loginItemOptions()).openAtLogin)
+
+ipcMain.handle('set-auto-launch', (_event, enabled) => {
+    const options = loginItemOptions()
+    app.setLoginItemSettings({ ...options, openAtLogin: !!enabled })
+    return app.getLoginItemSettings(options).openAtLogin
 })
 
-ipcMain.handle('set-auto-launch', (e, enabled) => {
-    app.setLoginItemSettings({ openAtLogin: !!enabled })
-    return true
-})
-
-ipcMain.handle('clear-all-data', async () => {
-    try {
-        await fs.unlink(PATHS_FILE).catch(() => {})
-        await fs.unlink(FOLDERS_FILE).catch(() => {})
+ipcMain.handle('clear-all-data', () =>
+    queueLibraryWrite(async () => {
+        await ensureDataDir()
+        await replaceDataFiles([[PATHS_FILE, []], [FOLDERS_FILE, []], [INDEX_FILE, []]])
         return true
-    } catch { return false }
-})
+    }))
 
-let quitReady = false
+const REPORT_QUIT_TIMEOUT_MS = 12_000
+let quitTimer = null
 
 function finishQuit() {
+    clearTimeout(quitTimer)
+    quitTimer = null
     if (win && !win.isDestroyed()) win.destroy()
-    lyricWindow?.destroy()
-    tray?.destroy()
     app.quit()
 }
 
@@ -507,21 +719,18 @@ function quitApp() {
     app.isQuitting = true
     lyricWindow?.destroy()
     tray?.destroy()
+    tray = null
     if (win && !win.isDestroyed()) {
         // 请求渲染进程在退出前生成报告，完成回 quit-ready；超时兜底强制退出
-        quitReady = false
+        quitTimer = setTimeout(finishQuit, REPORT_QUIT_TIMEOUT_MS)
         win.webContents.send('prepare-quit')
-        setTimeout(() => {
-            if (!quitReady) finishQuit()
-        }, 1500)
     } else {
         app.quit()
     }
 }
 
-ipcMain.on('quit-ready', () => {
-    if (!app.isQuitting) return
-    quitReady = true
+ipcMain.on('quit-ready', (event) => {
+    if (!app.isQuitting || quitTimer === null || event.sender !== win?.webContents) return
     finishQuit()
 })
 
@@ -648,35 +857,37 @@ function buildAccelerator(combo) {
     return parts.join('+')
 }
 
-function registerActionChainShortcuts() {
-    for (let i = 1; i <= 5; i++) {
-        try {
-            globalShortcut.register('Alt+' + i, () => {
-                win?.webContents.send('action-chain-execute', i - 1)
-            })
-        } catch {}
-    }
-}
+const actionChainShortcuts = createActionChainShortcutRegistry(globalShortcut, buildAccelerator, id => {
+    win?.webContents.send('action-chain-execute', id)
+})
+const playbackAccelerators = new Set()
 
-ipcMain.handle('update-global-shortcuts', async (e, list) => {
-    globalShortcut.unregisterAll()
-    registerActionChainShortcuts()
-    if (!list || !list.length) return true
-    registerActionChainShortcuts()
-    if (!list || !list.length) return true
-    for (const s of list) {
+function registerPlaybackShortcuts(list) {
+    for (const accelerator of playbackAccelerators) globalShortcut.unregister(accelerator)
+    playbackAccelerators.clear()
+    for (const s of list || []) {
+        if (!s.combo?.code) continue
         try {
-            globalShortcut.register(buildAccelerator(s.combo), () => {
+            const accelerator = buildAccelerator(s.combo)
+            const registered = globalShortcut.register(accelerator, () => {
                 if (s.event === 'toggle-window') {
+                    if (!win) return
                     if (win.isVisible()) { win.hide() } else { win.show(); win.focus() }
-                    win?.webContents.send('toggle-window')
+                    win.webContents.send('toggle-window')
                 } else if (s.event) {
                     win?.webContents.send(s.event)
                 }
             })
+            if (registered) playbackAccelerators.add(accelerator)
         } catch {}
     }
     return true
+}
+
+ipcMain.handle('update-global-shortcuts', (_event, list) => registerPlaybackShortcuts(list))
+ipcMain.handle('update-action-chain-shortcuts', (event, bindings, requiredId) => {
+    if (event.sender !== win?.webContents) return { ok: false, reason: 'invalid' }
+    return actionChainShortcuts.replace(bindings, requiredId)
 })
 
 let logger = null
@@ -736,21 +947,7 @@ app.whenReady().then(() => {
         { combo: { code: 'Backslash', ctrl: true, shift: false, alt: false }, event: 'toggle-window' },
         { combo: { code: 'Quote', ctrl: true, shift: false, alt: false }, event: 'toggle-desktop-lyrics' },
     ]
-    for (const s of initialShortcuts) {
-        try {
-            globalShortcut.register(buildAccelerator(s.combo), () => {
-                if (s.event === 'toggle-window') {
-                    if (win.isVisible()) { win.hide() } else { win.show(); win.focus() }
-                    win?.webContents.send('toggle-window')
-                } else {
-                    win?.webContents.send(s.event)
-                }
-            })
-        } catch {}
-    }
-
-    // 动作链全局快捷键
-    registerActionChainShortcuts()
+    registerPlaybackShortcuts(initialShortcuts)
 
     if (process.platform === 'win32') {
         app.on('media-play-pause', () => {

@@ -1,5 +1,29 @@
 import { describe, it, expect } from 'vitest'
-import { resolveLyrics } from '@/utils/lyrics'
+import { findTimedLyricIndex, resolveLyrics, retimeLyricLines } from '@/utils/lyrics'
+
+it('reorders individually retimed lines without mutating the original or timing plain text', () => {
+    const lines = [{ time: 2, text: 'a' }, { time: 4, text: 'b' }, { time: 999999, text: 'plain' }]
+    const adjusted = retimeLyricLines(lines, { 2: 5, 999999: 0 })
+    expect(adjusted.map(line => line.time)).toEqual([4, 5, 999999])
+    expect(adjusted[1].sourceTime).toBe(2)
+    expect(lines[0].time).toBe(2)
+})
+
+describe('findTimedLyricIndex', () => {
+    const lines = [{ time: 1 }, { time: 4 }, { time: 9 }]
+
+    it('shows no current line before the first timestamp or for an empty list', () => {
+        expect(findTimedLyricIndex(lines, 0.5)).toBe(-1)
+        expect(findTimedLyricIndex([], 9)).toBe(-1)
+    })
+
+    it('selects the right line at boundaries and after seeking in either direction', () => {
+        expect(findTimedLyricIndex(lines, 4)).toBe(1)
+        expect(findTimedLyricIndex(lines, 8.999)).toBe(1)
+        expect(findTimedLyricIndex(lines, 30)).toBe(2)
+        expect(findTimedLyricIndex(lines, 1)).toBe(0)
+    })
+})
 
 // resolveLyrics 行为锚点：synced 优先 → 原始行回退(999999) → 排序 → 同时间戳合并
 
@@ -16,6 +40,15 @@ describe('resolveLyrics — 入参防护', () => {
 })
 
 describe('resolveLyrics — syncedLyrics 有效路径', () => {
+    it('保留仅在 0 秒出现的歌词，并排序和合并乱序的缓存数据', () => {
+        expect(resolveLyrics({ syncedLyrics: [{ time: 0, text: 'opening' }] }))
+            .toEqual([{ time: 0, text: 'opening' }])
+        expect(resolveLyrics({ syncedLyrics: [
+            { time: 8, text: 'last' },
+            { time: 2, text: 'first' },
+            { time: 8, text: 'translation' },
+        ] })).toEqual([{ time: 2, text: 'first' }, { time: 8, text: 'last\ntranslation' }])
+    })
     it('非空且存在 time>0 的行 → 原样返回（拷贝）', () => {
         const synced = [
             { time: 1, text: 'a' },

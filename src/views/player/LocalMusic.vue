@@ -1,5 +1,5 @@
 <template>
-  <div class="local-music" :class="[themeClass, { entered: entered }]">
+  <div class="local-music" :class="[themeClass, { entered: entered, 'group-view': viewMode !== 'folders' }]">
     <div class="local-header">
       <div>
         <h2>本地音乐</h2>
@@ -19,13 +19,13 @@
     </div>
 
     <div class="local-toolbar">
-      <button class="rc-global-btn" @click="handleAddMusic" :disabled="musicStore.loading || viewMode !== 'folders'">
+      <button class="rc-global-btn" @click="handleAddMusic" :disabled="musicStore.loading || !!musicStore.loadError || viewMode !== 'folders'">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M12 4v16M4 12h16" stroke-width="2" stroke-linecap="round"/>
         </svg>
         <span>添加音乐</span>
       </button>
-      <button class="rc-global-btn" @click="handleAddFolder" :disabled="musicStore.loading || viewMode !== 'folders'">
+      <button class="rc-global-btn" @click="handleAddFolder" :disabled="musicStore.loading || !!musicStore.loadError || viewMode !== 'folders'">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke-width="2"/>
         </svg>
@@ -55,7 +55,21 @@
           <span>删除</span>
         </button>
       </template>
-      <div class="toolbar-spacer"></div>
+      <div class="toolbar-spacer">
+        <div v-if="viewMode === 'folders' && !multiMode && !sortMode" class="library-tools">
+          <button v-if="hasMissingTracks" class="rc-action-btn rc-global-btn" type="button"
+                  :disabled="musicStore.loading || locating" @click="chooseRelocationFolder" aria-label="找回歌曲"
+                  title="在新文件夹里找回缺失歌曲">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6h6l2 2h10v10H3Zm10-3 2-2 2 2m-2-2v4"/></svg>
+            <span>找回歌曲</span>
+          </button>
+          <button v-if="!playerStore.currentSong && (playerStore.nextQueue.length || playerStore.playList.length)"
+                  class="rc-action-btn rc-global-btn" type="button" @click="openPlayQueue" aria-label="播放队列" title="播放队列">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h9m3-3 4 3-4 3Z"/></svg>
+            <span>播放队列</span>
+          </button>
+        </div>
+      </div>
       <div class="search-box">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
           <circle cx="11" cy="11" r="8" stroke-width="2"/>
@@ -74,6 +88,11 @@
     <!-- 加载状态 -->
     <div class="loading-box" v-if="musicStore.loading">
       <p>正在扫描本地音乐...</p>
+    </div>
+    <div v-if="musicStore.loadError || musicStore.writeError" class="local-toolbar" role="alert">
+      <span>{{ musicStore.loadError || musicStore.writeError }}</span>
+      <button v-if="musicStore.loadError && !musicStore.loading" class="rc-global-btn"
+              type="button" @click="musicStore.initFromStorage()">重新读取</button>
     </div>
 
     <!-- 文件夹横向滚动列表 -->
@@ -116,27 +135,27 @@
       </div>
     </div>
 
-    <!-- 专辑视图 -->
-    <div class="view-grid" v-if="viewMode === 'albums'">
-      <div class="view-card" v-for="(a, ai) in albums" :key="a.name" @click="goAlbum(a.name)" :style="staggerStyle(ai)">
-        <div class="view-card-cover"><img v-if="a.coverUrl" :src="a.coverUrl" loading="lazy" decoding="async" /><svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10" stroke-width="2"/></svg></div>
-        <div class="view-card-name">{{ a.name }}</div>
-        <div class="view-card-badge">{{ a.count }}</div>
-      </div>
-    </div>
-
-    <!-- 艺人视图 -->
-    <div class="view-grid" v-if="viewMode === 'artists'">
-      <div class="view-card" v-for="(a, ai) in artists" :key="a.name" @click="goArtist(a.name)" :style="staggerStyle(ai)">
-        <div class="view-card-cover"><img v-if="a.coverUrl" :src="a.coverUrl" loading="lazy" decoding="async" /><svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10" stroke-width="2"/></svg></div>
-        <div class="view-card-name">{{ a.name }}</div>
-        <div class="view-card-badge">{{ a.count }}</div>
+    <div v-if="viewMode !== 'folders'" class="group-browser" :style="groupGridMetrics">
+      <div ref="groupGrid" class="view-grid" @scroll.passive="onGroupScroll">
+        <div class="view-grid-space" :style="{ height: groupRange.totalHeight + 'px' }">
+          <div v-if="!groupEntrancePending" class="view-grid-window" :style="groupWindowStyle">
+            <div class="view-card local-item-hover" v-for="group in visibleGroups" :key="viewMode + ':' + group.name"
+                 :class="{ 'group-card-enter': groupEntryItems.has(group.name) }"
+                 :style="groupEntryItems.has(group.name) ? groupEntryStyle(groupEntryItems.get(group.name)) : undefined"
+                 @click="viewMode === 'albums' ? goAlbum(group.name) : goArtist(group.name)">
+              <span class="view-card-ornament" aria-hidden="true"></span>
+              <div class="view-card-cover"><img v-if="group.coverUrl" :src="group.coverUrl" loading="lazy" decoding="async" /><svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10" stroke-width="2"/></svg></div>
+              <div class="view-card-name">{{ group.name }}</div>
+              <div class="view-card-badge">{{ group.count }}</div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="song-list" v-if="!musicStore.loading && viewMode === 'folders'">
       <div
-          class="song-item"
+          class="song-item local-item-hover local-item-entry"
           v-for="(item, idx) in filteredSongs"
           :key="item.path"
           :style="staggerStyle(idx)"
@@ -148,6 +167,7 @@
           }"
           @click="sortMode ? null : multiMode ? toggleSelect(item) : null"
           @dblclick="!sortMode && !multiMode && playItem(item)"
+          @contextmenu.prevent="!sortMode && !multiMode && openTrackActions(item, $event.target)"
       >
         <span v-if="barColor(item)" class="pc-bar" :style="{ background: barColor(item) }"></span>
         <div class="song-index" v-if="sortMode">
@@ -177,7 +197,11 @@
         </div>
         <div class="song-duration">{{ item.durationFormat }}</div>
         <div class="song-actions">
-          <button class="song-btn" @click="playItem(item)">
+          <button v-if="item.exists === false" class="song-btn" title="选择替代音频" aria-label="找回这首歌曲"
+                  :disabled="locating" @click.stop="chooseRelocationFile(item)" @dblclick.stop>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5h7v7m0-7-9 9m7 0v5H5V7h5"/></svg>
+          </button>
+          <button v-else class="song-btn" @click="playItem(item)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path d="M5 3l14 9-14 9V3z" stroke-width="2"/>
             </svg>
@@ -189,10 +213,9 @@
                   stroke-width="2" stroke-linecap="round"/>
             </svg>
           </button>
-          <button class="song-btn" @click.stop="openPlaylistSelect(item)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
+          <button class="song-btn" type="button" title="加入歌单" aria-label="加入歌单"
+                  @click.stop="openPlaylistSelect(item)" @dblclick.stop>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="2"/></svg>
           </button>
           <FavoriteButton :song="item" />
         </div>
@@ -220,6 +243,30 @@
       </button>
     </div>
   </div>
+  <SelectModal v-model:visible="showRelocation" title="找回歌曲" :items="relocationRows"
+               key-field="from" subtitle-field="to" :show-footer="true" position="center" compact :selectable="false">
+    <template #item-content="{ item }">
+      <label class="relocation-row" @click.stop>
+        <span class="relocation-check">
+          <input v-if="item.to" v-model="item.selected" type="checkbox" :disabled="locating">
+        </span>
+        <span><strong>{{ item.name }}</strong><small>{{ item.from }}</small>
+          <small>{{ item.to || (item.ambiguous ? '有多个可能的文件，请单独选择' : '未找到可用文件') }}</small>
+        </span>
+      </label>
+    </template>
+    <template #footer>
+      <span class="relocation-status" role="status">{{ relocationMessage || `已选 ${relocationRows.filter(row => row.selected).length} 首` }}</span>
+      <button class="rc-action-btn rc-global-btn" type="button" :disabled="locating || !relocationRows.some(row => row.selected)"
+              @click="applyRelocation">确认找回</button>
+    </template>
+  </SelectModal>
+  <div v-if="queueTarget" class="modal-mask" @click.self="closeTrackActions">
+    <TrackActions :song="queueTarget" :current="isCurrentSong(queueTarget)" playlist
+                  :queueable="queueTarget.exists !== false" @queue="enqueueTarget"
+                  @playlist="openTrackPlaylist" @close="closeTrackActions" />
+  </div>
+  <p v-if="relocationMessage && !showRelocation" class="relocation-status" role="status">{{ relocationMessage }}</p>
 
   <!-- 歌单选择弹窗 -->
   <div class="modal-mask" v-if="showPlaylistSelect" @click.self="showPlaylistSelect = false">
@@ -238,18 +285,23 @@
 export default { name: 'LocalMusic' }
 </script>
 <script setup>
-import { computed, ref, onMounted, onActivated, watch, nextTick } from "vue";
+import { computed, ref, shallowRef, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch, nextTick } from "vue";
 import { useRouter } from 'vue-router'
 import { useGlobalTheme } from "@/composables/useGlobalTheme";
 import { usePageEnter } from "@/composables/usePageEnter";
+import { computeRange } from '@/composables/useVirtualList'
 import { usePlayerStore } from "@/stores/playerStore";
 import { useLocalMusicStore } from "@/stores/localMusicStore";
 import { useCurrentSongHighlight } from "@/composables/useCurrentSongHighlight";
 import { useSongList } from "@/composables/useSongList";
 import FavoriteButton from "@/components/common/FavoriteButton.vue";
+import SelectModal from '@/components/common/SelectModal.vue'
+import TrackActions from '@/components/common/TrackActions.vue'
+import { previewRelocation } from '@/utils/relocate-library'
 import { K_LOCAL_PLAYLISTS, K_PLAYLIST_SONGS, K_SORT_PREF, K_SORT_ORDERS, K_PLAY_COUNT_REAL } from "@/constants/storage-keys";
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { formatTime } from '@/utils/format'
+import { isInFolder } from '@/utils/library-paths'
 import { createSongFromMeta } from '@/utils/song-factory'
 import { usePlayCountBar } from '@/composables/usePlayCountBar'
 import { playHoldSound } from '@/composables/useSound'
@@ -259,11 +311,97 @@ const { themeClass } = useGlobalTheme();
 const router = useRouter()
 const playerStore = usePlayerStore();
 const musicStore = useLocalMusicStore();
+const hasMissingTracks = computed(() => musicStore.songList.some(song => song.exists === false))
+const showRelocation = ref(false)
+const relocationRows = ref([])
+const relocationMessage = ref('')
+const locating = ref(false)
+const queueTarget = ref(null)
+let trackActionTrigger
+
+function openTrackActions(song, trigger) {
+  queueTarget.value = song
+  trackActionTrigger = trigger
+}
+
+function closeTrackActions() {
+  queueTarget.value = null
+  trackActionTrigger?.focus({ preventScroll: true })
+}
+
+function openTrackPlaylist() {
+  const song = queueTarget.value
+  closeTrackActions()
+  openPlaylistSelect(song)
+}
+
+function openPlayQueue() {
+  window.dispatchEvent(new Event('open-play-queue'))
+}
+
+function enqueueTarget(next) {
+  playerStore.queueTrack(queueTarget.value, next)
+  closeTrackActions()
+}
+
+function showRelocationPreview(rows) {
+  relocationRows.value = rows.map(row => ({ ...row, selected: !!row.to }))
+  relocationMessage.value = ''
+  showRelocation.value = true
+}
+
+async function chooseRelocationFolder() {
+  locating.value = true
+  try {
+    const folder = await window.electron?.selectAudioFolder?.()
+    if (folder) showRelocationPreview(previewRelocation(musicStore.songList, folder.files))
+  } catch (error) {
+    relocationMessage.value = error.message
+  } finally {
+    locating.value = false
+  }
+}
+
+async function chooseRelocationFile(song) {
+  locating.value = true
+  try {
+    const files = await window.electron?.selectAudioFiles?.()
+    if (!files?.length) return
+    if (files.length !== 1) {
+      relocationMessage.value = '请选择一个音频文件'
+      return
+    }
+    showRelocationPreview([{ from: song.path, name: song.name, to: files[0] }])
+  } catch (error) {
+    relocationMessage.value = error.message
+  } finally {
+    locating.value = false
+  }
+}
+
+async function applyRelocation() {
+  locating.value = true
+  try {
+    const pairs = relocationRows.value.filter(row => row.selected).map(({ from, to }) => ({ from, to }))
+    const replacements = await musicStore.relocateSongs(pairs)
+    playerStore.replaceQueueTracks(replacements)
+    sortOrders.value = readSortOrders()
+    activeFolder.value = null
+    window.dispatchEvent(new Event('library-relocated'))
+    relocationMessage.value = `已找回 ${replacements.size} 首歌曲`
+    showRelocation.value = false
+  } catch (error) {
+    relocationMessage.value = error.message
+  } finally {
+    locating.value = false
+  }
+}
 const { isCurrentSong } = useCurrentSongHighlight();
 const { confirmDelete, resetConfirm, clickCount, confirmHint, pulseFor } = useDeleteConfirm()
 const { barColor } = usePlayCountBar()
 
 const viewMode = ref('folders')
+const searchQuery = ref('')
 const activeAlbum = ref(null)
 const activeArtist = ref(null)
 
@@ -332,7 +470,15 @@ function groupSortValue(g) {
 function goAlbum(name) { router.push(`/player/album/album/${encodeURIComponent(name)}`) }
 function goArtist(name) { router.push(`/player/album/artist/${encodeURIComponent(name)}`) }
 
-watch(viewMode, () => { exitFolderSort(); resetEnter(); nextTick(() => { triggerEnter() }) })
+watch(viewMode, mode => {
+  exitFolderSort()
+  stopGroupEntrance()
+  groupEntrancePending.value = mode !== 'folders' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (mode === 'folders') {
+    resetEnter()
+    nextTick(triggerEnter)
+  }
+})
 
 // keep-alive 缓存后返回时，重读可能已在设置页修改过的排序设置
 onActivated(() => {
@@ -377,6 +523,83 @@ const artists = computed(() => {
   }
   return isDefaultSort.value ? list : sortItems(list, groupSortValue, sortDir.value)
 })
+const groupGrid = ref(null)
+const groupEntrancePending = ref(false)
+const groupEntryItems = shallowRef(new Map())
+const groupColumns = ref(1)
+const groupViewport = ref(0)
+const groupScroll = ref(0)
+const groupCardSize = 168
+const groupGap = 12
+const groupInlinePadding = 16
+const groupRowHeight = groupCardSize + groupGap
+const groupGridMetrics = {
+  '--group-card-size': groupCardSize + 'px',
+  '--group-gap': groupGap + 'px',
+  '--group-inline-padding': groupInlinePadding + 'px',
+}
+const groups = computed(() => viewMode.value === 'albums' ? albums.value : artists.value)
+const groupRange = computed(() => computeRange({
+  scrollTop: groupScroll.value,
+  viewportHeight: groupViewport.value,
+  itemHeight: groupRowHeight,
+  total: Math.ceil(groups.value.length / groupColumns.value),
+  overscan: 2,
+}))
+const visibleGroups = computed(() => {
+  const { start, end } = groupRange.value
+  return groups.value.slice(start * groupColumns.value, end * groupColumns.value)
+})
+const groupWindowStyle = computed(() => ({
+  top: groupRange.value.offsetY + 'px',
+  gridTemplateColumns: `repeat(${groupColumns.value}, var(--group-card-size))`,
+}))
+function measureGroupGrid() {
+  const el = groupGrid.value
+  if (!el) return
+  groupColumns.value = Math.max(1, Math.floor((el.clientWidth - groupInlinePadding * 2 + groupGap) / groupRowHeight))
+  groupViewport.value = el.clientHeight
+  groupScroll.value = el.scrollTop
+}
+function onGroupScroll() {
+  measureGroupGrid()
+  if (groupScroll.value > 0 && groupEntryItems.value.size) groupEntryItems.value = new Map()
+}
+watch(groupGrid, (el, _old, onCleanup) => {
+  if (!el) return
+  measureGroupGrid()
+  const observer = new ResizeObserver(measureGroupGrid)
+  observer.observe(el)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+watch([viewMode, searchQuery, sortField, sortDir], ([mode], [previousMode]) => {
+  if (mode === previousMode && groupEntryItems.value.size) groupEntryItems.value = new Map()
+  if (groupGrid.value) groupGrid.value.scrollTop = 0
+  measureGroupGrid()
+}, { flush: 'post' })
+
+function stopGroupEntrance() {
+  groupEntrancePending.value = false
+  groupEntryItems.value = new Map()
+}
+
+function groupEntryStyle(index) {
+  const start = parseFloat(staggerStyle(0).transitionDelay)
+  const at = parseFloat(staggerStyle(index).transitionDelay)
+  // Retain the theme stagger without a blank lead-in or late cards on a wide grid.
+  return { '--group-entry-delay': Math.min(100, Math.round((at - start) * 1000)) + 'ms' }
+}
+
+watch([groupEntrancePending, groupViewport, () => musicStore.loading], ([pending, height, loading]) => {
+  if (!pending || !height || loading) return
+  const count = Math.min(48, Math.ceil(height / groupRowHeight) * groupColumns.value)
+  groupEntryItems.value = new Map(visibleGroups.value.slice(0, count).map((group, index) => [group.name, index]))
+  // The first rendered card already carries its entrance animation, including the initial keyframe.
+  groupEntrancePending.value = false
+}, { flush: 'post' })
+onDeactivated(stopGroupEntrance)
+onBeforeUnmount(stopGroupEntrance)
+
 const albumSongs = computed(() => {
   if (!activeAlbum.value) return []
   return musicStore.songList.filter(s => (s.album || '未知专辑') === activeAlbum.value)
@@ -392,7 +615,7 @@ const scopeKey = computed(() => activeFolder.value ?? '__all__')
 // 作用域内的歌（仅按文件夹过滤，不含搜索），作为序号排序的落点
 const scopeSongs = computed(() => {
   if (!activeFolder.value) return musicStore.songList
-  return musicStore.songList.filter(s => s.path.startsWith(activeFolder.value))
+  return musicStore.songList.filter(s => isInFolder(s.path, activeFolder.value))
 })
 
 const {
@@ -513,14 +736,7 @@ function onFolderSortLeave() {
 }
 
 function moveFolder(from, to) {
-  if (from === to) return
-  const list = [...musicStore.folders]
-  const [moved] = list.splice(from, 1)
-  let target = to
-  if (from < to) target--
-  list.splice(target, 0, moved)
-  musicStore.folders = list
-  musicStore._saveFolders()
+  void musicStore.reorderFolders(from, to)
 }
 
 function exitFolderSort() {
@@ -549,7 +765,6 @@ function onFolderChipClick(folder, idx) {
     activeFolder.value = folder.path
   }
 }
-const searchQuery = ref('')
 const searchPlaceholder = computed(() => {
   if (viewMode.value === 'albums') return '搜索专辑...'
   if (viewMode.value === 'artists') return '搜索艺人...'
@@ -590,23 +805,13 @@ const addToPlaylist = (pl) => {
   showPlaylistSelect.value = false;
 };
 
-const batchDelete = () => {
+const batchDelete = async () => {
   if (!confirmDelete('__batch__')) return
   resetConfirm()
-  for (const path of selectedSet.value) {
-    const song = musicStore.songList.find(s => s.path === path);
-    if (song) musicStore.removeSong(song);
-  }
+  if (!await musicStore.removeSongs([...selectedSet.value])) return
   selectedSet.value.clear();
   multiMode.value = false;
-  // 清理空文件夹
-  for (const folder of musicStore.folders) {
-    const remaining = musicStore.songList.filter(s => s.path.startsWith(folder.path))
-    if (!remaining.length) {
-      musicStore.removeFolder(folder.path)
-      if (activeFolder.value === folder.path) activeFolder.value = null
-    }
-  }
+  if (!musicStore.folders.some(folder => folder.path === activeFolder.value)) activeFolder.value = null
 };
 
 const batchAddToPlaylist = () => {
@@ -637,18 +842,30 @@ const filteredSongs = computed(() => {
   return sortItems(list, songSortValue, sortDir.value)
 });
 
+const importMusicPaths = async (paths, folder) => {
+  const existing = new Set(musicStore.songList.map(song => song.path))
+  const pending = [...new Set(paths)].filter(path => !existing.has(path))
+  const songs = []
+  const batchSize = 8
+  for (let i = 0; i < pending.length; i += batchSize) {
+    const batch = await Promise.allSettled(
+      pending.slice(i, i + batchSize).map(path => window.electron.parseAudio(path, true))
+    )
+    for (const result of batch) {
+      if (result.status === 'fulfilled' && result.value) {
+        songs.push(createSongFromMeta(result.value))
+      }
+    }
+  }
+  return musicStore.addSongs(songs, folder)
+}
+
 const handleAddMusic = async () => {
   try {
     const filePaths = await window.electron.selectAudioFiles()
     if (!filePaths.length) return
 
-    for (const filePath of filePaths) {
-      if (musicStore.songList.some(s => s.path === filePath)) continue
-      const meta = await window.electron.parseAudio(filePath)
-      if (!meta) continue
-      await musicStore.addSong(createSongFromMeta(meta))
-    }
-    playerStore.setPlayList(musicStore.songList)
+    if (await importMusicPaths(filePaths)) playerStore.setPlayList(musicStore.songList)
   } catch (err) {
     console.error("添加音乐失败", err)
   }
@@ -667,29 +884,14 @@ const handleAddFolder = async () => {
     }
 
     const { dirPath, dirName, files } = result
-    const newPaths = files.filter(p => !musicStore.songList.some(s => s.path === p))
-    console.log(`[folder] 扫描到 ${files.length} 个文件，新文件 ${newPaths.length} 个`)
-    if (!newPaths.length) { console.log("文件夹中无新歌曲"); return }
-
-    const songs = []
-    for (const filePath of newPaths) {
-      const meta = await window.electron.parseAudio(filePath)
-      if (meta) songs.push(createSongFromMeta(meta))
-    }
-    console.log(`[folder] 成功解析 ${songs.length} 个文件`)
-    const added = await musicStore.addSongs(songs)
-    if (added > 0) {
-      await musicStore.addFolder(dirName, dirPath)
-      playerStore.setPlayList(musicStore.songList)
-    }
+    if (await importMusicPaths(files, { path: dirPath, name: dirName })) playerStore.setPlayList(musicStore.songList)
   } catch (err) {
     console.error("添加文件夹失败", err)
   }
 };
 
 const removeFolder = async (folder) => {
-  await musicStore.removeFolder(folder.path)
-  if (activeFolder.value === folder.path) activeFolder.value = null
+  if (await musicStore.removeFolder(folder.path) && activeFolder.value === folder.path) activeFolder.value = null
 };
 
 const playItem = (song) => {
@@ -701,14 +903,8 @@ const playItem = (song) => {
 const deleteSong = async (song) => {
   if (!confirmDelete(song.path)) return
   resetConfirm()
-  await musicStore.removeSong(song);
-  for (const folder of musicStore.folders) {
-    const remaining = musicStore.songList.filter(s => s.path.startsWith(folder.path))
-    if (!remaining.length) {
-      await musicStore.removeFolder(folder.path)
-      if (activeFolder.value === folder.path) activeFolder.value = null
-    }
-  }
+  if (!await musicStore.removeSong(song)) return
+  if (!musicStore.folders.some(folder => folder.path === activeFolder.value)) activeFolder.value = null
 };
 
 onMounted(async () => {
@@ -728,6 +924,17 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.relocation-row { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; }
+.relocation-row span { min-width: 0; }
+.relocation-row small { display: block; margin-top: 3px; overflow-wrap: anywhere; color: var(--text-secondary, var(--text-primary)); }
+.relocation-check { display: grid; place-items: center; flex: 0 0 20px; }
+.relocation-check input { margin: 0; accent-color: var(--skin-focus); }
+.relocation-status { color: var(--text-secondary, var(--text-primary)); font-size: 12px; }
+.relocation-status[role="status"]:not(span) { position: fixed; inset: auto 16px 82px auto; z-index: 15; padding: 6px 10px; background: var(--bg-secondary); border: 1px solid var(--skin-edge); }
+.song-list > .song-item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 60px;
+}
 .local-music {
   width: 100%;
   height: 100%;
@@ -736,6 +943,11 @@ onMounted(async () => {
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
+}
+.local-music.group-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .local-music::-webkit-scrollbar {
@@ -767,6 +979,13 @@ onMounted(async () => {
 
 .toolbar-spacer {
   flex: 1;
+  min-width: 0;
+}
+.library-tools { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
+.library-tools .rc-action-btn { min-block-size: 30px; block-size: 30px; padding-inline: 7px; white-space: nowrap; }
+@media (max-width: 1120px) {
+  .library-tools .rc-action-btn { inline-size: 30px; padding-inline: 0; justify-content: center; }
+  .library-tools .rc-action-btn span { display: none; }
 }
 
 .search-box {
@@ -935,22 +1154,21 @@ onMounted(async () => {
   z-index: 0;
   }
 
-.song-item::before {
+.local-item-hover::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   background: var(--btn-hover-bg);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform var(--motion-duration-slow) var(--motion-easing-ease);
+  clip-path: inset(0 50%);
+  transition: clip-path var(--motion-duration-slow) var(--motion-easing-ease);
 }
 
-.song-item:hover::before {
-  transform: scaleX(1);
+.local-item-hover:hover::before {
+  clip-path: inset(0);
 }
 
-.song-item:hover {
+.local-item-hover:hover {
   color: var(--btn-hover-text);
 }
 .song-item:hover .song-index,
@@ -1079,8 +1297,8 @@ onMounted(async () => {
 }
 
 /* ── 加入歌单弹窗：四角蝙蝠 ── */
-html[data-motion="ornate"] .playlist-select-popup { position: relative; }
-html[data-motion="ornate"] .playlist-select-popup::after {
+html[data-theme^="ornate-"] .playlist-select-popup { position: relative; }
+html[data-theme^="ornate-"] .playlist-select-popup::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -1096,14 +1314,13 @@ html[data-motion="ornate"] .playlist-select-popup::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(225 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") left bottom / 16px 16px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 16px 16px no-repeat;
   opacity: 0.6;
-  animation: lm-bat2 5s ease-in-out infinite;
 }
 @keyframes lm-bat2 {
   0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
   20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
 .song-item.selected {
@@ -1281,21 +1498,19 @@ html[data-motion="ornate"] .playlist-select-popup::after {
 }
 .entered .folder-strip { opacity: 1; transform: translateY(0); }
 
-.song-item {
-  opacity: 0; transform: translateX(-20px);
+.local-item-hover {
   transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
               transform var(--motion-duration-fast) var(--motion-easing-standard);
 }
-.entered .song-item { opacity: 1; transform: translateX(0); }
+.local-item-entry { opacity: 0; transform: translateX(-20px); }
+.entered :where(.song-list) .local-item-entry { opacity: 1; transform: translateX(0); }
 
-/* ornate：列表项从中间向两侧浮现（替代 classic 的左侧滑入） */
-html[data-motion="ornate"] .song-item {
-  opacity: 0; transform: scaleX(0);
-  transform-origin: center;
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
-              transform var(--motion-duration-slow) var(--motion-easing-enter);
+/* 白银的逐项反馈留在悬停时，入场交给整组淡入。 */
+html[data-theme^="ornate-"] .local-item-hover {
+  opacity: 1;
+  transform: none;
+  transition: none;
 }
-html[data-motion="ornate"] .entered .song-item { opacity: 1; transform: scaleX(1); }
 
 /* 分隔线从中点向两端生长 */
 .local-header, .local-toolbar, .folder-strip { position: relative; }
@@ -1346,19 +1561,49 @@ html[data-motion="ornate"] .entered .song-item { opacity: 1; transform: scaleX(1
 .entered .sort-controls .tl-entry-btn { opacity: 1; transform: scaleX(1); }
 
 /* 专辑/艺人网格 */
+.group-browser {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
 .view-grid {
-  display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 16px;
-  overflow-y: auto; flex: 1; align-content: flex-start; justify-content: center;
+  padding: 12px var(--group-inline-padding); overflow-y: auto; flex: 1; min-height: 0;
+}
+.view-grid-space { position: relative; }
+.view-grid-window {
+  position: absolute; inset-inline: 0; display: grid; justify-content: center;
+  grid-auto-rows: var(--group-card-size); gap: var(--group-gap);
 }
 .view-card {
-  width: 140px; border: 2px solid var(--border-color); cursor: pointer;
-  padding: 12px; text-align: center; position: relative;
-  opacity: 0; transform: translateX(-20px);
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard),
-              transform var(--motion-duration-fast) var(--motion-easing-standard);
+  box-sizing: border-box; min-width: 0; border: 2px solid var(--border-color); cursor: pointer;
+  padding: 12px; text-align: center; position: relative; z-index: 0;
+  --local-ornate-hover-inset: 0;
+  --local-ornate-hover-size: 48px auto;
+}
+html[data-theme^="endfield-"] .view-card { clip-path: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .group-card-enter {
+    animation: group-card-in var(--group-entry-duration, var(--motion-duration-fast))
+      var(--group-entry-easing, var(--motion-easing-standard)) var(--group-entry-delay, 0ms) backwards;
   }
-.entered .view-card { opacity: 1; transform: translateX(0); }
-.view-card:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); transition: background var(--motion-duration-fast), color var(--motion-duration-fast) !important; }
+  html[data-theme^="ornate-"] .group-card-enter {
+    --group-entry-offset: 0 8px;
+    --group-entry-opacity: 0.35;
+    --group-entry-duration: var(--scene-duration);
+    --group-entry-easing: var(--motion-easing-enter);
+  }
+  html[data-theme^="endfield-"] .group-card-enter {
+    --group-entry-duration: 180ms;
+    --group-entry-easing: var(--ef-snap);
+  }
+}
+@keyframes group-card-in {
+  from { opacity: var(--group-entry-opacity, 0); translate: var(--group-entry-offset, -20px 0); }
+  to { opacity: 1; translate: 0 0; }
+}
+.view-card-ornament { position: absolute; inset: 0; pointer-events: none; }
 .view-card-cover {
   width: 100%; height: 100px; overflow: hidden; border: 1px solid var(--border-color);
   display: flex; align-items: center; justify-content: center; background: var(--bg-secondary);
@@ -1388,16 +1633,16 @@ html[data-motion="ornate"] .entered .song-item { opacity: 1; transform: scaleX(1
    ══════════════════════════════════════════════════════════════ */
 
 /* ── 鸢尾花纹（明暗两套） ── */
-html[data-motion="ornate"] .local-music {
+html[data-theme^="ornate-"] .local-music {
   --lm-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23000'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
-html[data-motion="ornate"] .local-music.theme-dark {
+html[data-theme^="ornate-"] .local-music.theme-dark {
   --lm-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23fff'%3E%3Cpath d='M50 4 C45 20 37 28 26 32 C17 36 13 45 16 53 C19 61 28 64 34 61 C27 57 25 50 29 45 C33 40 42 43 46 52 C48 57 49 63 50 70 C51 63 52 57 54 52 C58 43 67 40 71 45 C75 50 73 57 66 61 C72 64 81 61 84 53 C87 45 83 36 74 32 C63 28 55 20 50 4 Z'/%3E%3Crect x='26' y='74' width='48' height='9'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* ── 页面头：外蕾丝 + 两侧鸢尾 ── */
-html[data-motion="ornate"] .local-header { position: relative; }
-html[data-motion="ornate"] .local-header::before {
+html[data-theme^="ornate-"] .local-header { position: relative; }
+html[data-theme^="ornate-"] .local-header::before {
   content: '';
   position: absolute; inset: 6px;
   pointer-events: none;
@@ -1411,29 +1656,28 @@ html[data-motion="ornate"] .local-header::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%, 14px 14px, 14px 14px, 14px 14px;
   background-position: 0 0, 0 100%, 0 0, 100% 0, 12px 20%, 12px 50%, 12px 80%;
   opacity: 0;
-  animation: lm-lace 8s linear infinite;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
 }
-html[data-motion="ornate"] .entered .local-header::before { opacity: 0.5; }
+html[data-theme^="ornate-"] .entered .local-header::before { opacity: 0.5; }
 /* 标题/副标题居中：三列 grid（左空 / 中标题 / 右控制）；
    标题保持在文档流内，使页头高度与其它页面一致（不再绝对居中导致高度塌陷） */
-html[data-motion="ornate"] .local-header {
+html[data-theme^="ornate-"] .local-header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
 }
-html[data-motion="ornate"] .local-header > div { grid-column: 2; text-align: center; }
-html[data-motion="ornate"] .local-header h2 { text-align: center; letter-spacing: 2px; }
-html[data-motion="ornate"] .local-header .desc { text-align: center; }
-html[data-motion="ornate"] .local-header > .header-controls { grid-column: 3; justify-self: end; }
+html[data-theme^="ornate-"] .local-header > div { grid-column: 2; text-align: center; }
+html[data-theme^="ornate-"] .local-header h2 { text-align: center; letter-spacing: 2px; }
+html[data-theme^="ornate-"] .local-header .desc { text-align: center; }
+html[data-theme^="ornate-"] .local-header > .header-controls { grid-column: 3; justify-self: end; }
 @keyframes lm-lace {
   0%   { background-position: 0 0, 0 100%, 0 0, 100% 0, 12px 20%, 12px 50%, 12px 80%; }
   100% { background-position: 7px 0, -7px 100%, 0 -7px, 100% 7px, 12px 20%, 12px 50%, 12px 80%; }
 }
 
 /* 标题两侧对称点缀（与设置页一致：3 圆点 + 双短线 + 双小弧） */
-html[data-motion="ornate"] .local-header h2::before,
-html[data-motion="ornate"] .local-header h2::after {
+html[data-theme^="ornate-"] .local-header h2::before,
+html[data-theme^="ornate-"] .local-header h2::after {
   content: '';
   display: inline-block;
   width: 92px; height: 14px;
@@ -1453,38 +1697,37 @@ html[data-motion="ornate"] .local-header h2::after {
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
               transform 0.8s var(--motion-easing-enter) 0.4s;
 }
-html[data-motion="ornate"] .entered .local-header h2::before,
-html[data-motion="ornate"] .entered .local-header h2::after {
+html[data-theme^="ornate-"] .entered .local-header h2::before,
+html[data-theme^="ornate-"] .entered .local-header h2::after {
   opacity: 0.75;
   transform: scaleX(1);
 }
 
-/* ── 列表项：hover 单层红覆盖 + 两只白蝙蝠，自中间向两侧展开 ── */
-html[data-motion="ornate"] .song-item::before,
-html[data-motion="ornate"] .song-item:hover::before { display: none; }
-html[data-motion="ornate"] .song-item::after {
+/* 白银的列表和卡片共用由中心向两侧展开的悬停反馈。 */
+html[data-theme^="ornate-"] .local-item-hover::before { display: none; }
+html[data-theme^="ornate-"] .local-item-hover::after {
   content: '';
-  position: absolute; inset: 0 -18px; z-index: -1;
+  position: absolute; inset: var(--local-ornate-hover-inset, 0 -18px); z-index: -1;
   pointer-events: none;
-  background-color: #c0392b;
+  background-color: var(--ornate-hover-overlay);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' transform='rotate(-90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat, no-repeat;
   background-position: left center, right center;
-  background-size: auto 100%, auto 100%;
+  background-size: var(--local-ornate-hover-size, auto 100%);
   clip-path: inset(0 50% 0 50%);
   opacity: 0;
-  transition: opacity 0s, clip-path var(--motion-duration-glacial) var(--motion-easing-enter);
+  transition: opacity 0s, clip-path 340ms var(--motion-easing-enter);
 }
-html[data-motion="ornate"] .song-item:hover::after {
+html[data-theme^="ornate-"] .local-item-hover:hover::after {
   opacity: 1;
   clip-path: inset(0 0 0 0);
 }
 
 /* ── 文件夹芯片：轻内衬蕾丝 ── */
-html[data-motion="ornate"] .folder-chip { position: relative; }
-html[data-motion="ornate"] .folder-chip::before {
+html[data-theme^="ornate-"] .folder-chip { position: relative; }
+html[data-theme^="ornate-"] .folder-chip::before {
   content: '';
   position: absolute; inset: 2px;
   pointer-events: none;
@@ -1500,12 +1743,12 @@ html[data-motion="ornate"] .folder-chip::before {
 }
 
 /* ── 按钮：hover 反色 + 四边 currentColor 延展（对齐设置页） ── */
-html[data-motion="ornate"] .rc-global-btn,
-html[data-motion="ornate"] .tl-entry-btn,
-html[data-motion="ornate"] .folder-chip { position: relative; }
-html[data-motion="ornate"] .rc-global-btn::before,
-html[data-motion="ornate"] .tl-entry-btn::before,
-html[data-motion="ornate"] .folder-chip::after {
+html[data-theme^="ornate-"] .rc-global-btn,
+html[data-theme^="ornate-"] .tl-entry-btn,
+html[data-theme^="ornate-"] .folder-chip { position: relative; }
+html[data-theme^="ornate-"] .rc-global-btn::before,
+html[data-theme^="ornate-"] .tl-entry-btn::before,
+html[data-theme^="ornate-"] .folder-chip::after {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -1521,22 +1764,15 @@ html[data-motion="ornate"] .folder-chip::after {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .rc-global-btn:hover::before,
-html[data-motion="ornate"] .tl-entry-btn:hover::before,
-html[data-motion="ornate"] .folder-chip:hover::after {
+html[data-theme^="ornate-"] .rc-global-btn:hover::before,
+html[data-theme^="ornate-"] .tl-entry-btn:hover::before,
+html[data-theme^="ornate-"] .folder-chip:hover::after {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 
 /* ══ 专辑 / 艺人视图卡片：蕾丝内衬 + 四角蝙蝠 + hover 红覆盖 ══ */
-html[data-motion="ornate"] .view-card {
-  position: relative;
-  transform: scale(0.6);
-  transition: opacity 0.5s var(--motion-easing-standard),
-              transform 1.15s cubic-bezier(0.34, 1.8, 0.64, 1);
-}
-html[data-motion="ornate"] .entered .view-card { transform: scale(1); }
 /* 内衬蕾丝框 */
-html[data-motion="ornate"] .view-card::before {
+html[data-theme^="ornate-"] .view-card-ornament::before {
   content: '';
   position: absolute; inset: 3px;
   pointer-events: none;
@@ -1548,12 +1784,10 @@ html[data-motion="ornate"] .view-card::before {
   background-repeat: no-repeat;
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
-  opacity: 0;
-  transition: opacity 0.9s var(--motion-easing-standard) 0.3s;
+  opacity: 0.4;
 }
-html[data-motion="ornate"] .entered .view-card::before { opacity: 0.4; }
-/* 四角蝙蝠（闪烁 + 偶发变红） */
-html[data-motion="ornate"] .view-card::after {
+/* 四角蝙蝠为静态装饰。 */
+html[data-theme^="ornate-"] .view-card-ornament::after {
   content: '';
   position: absolute; inset: 0;
   pointer-events: none;
@@ -1568,32 +1802,11 @@ html[data-motion="ornate"] .view-card::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(45 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right top / 16px 16px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(225 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") left bottom / 16px 16px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 16px 16px no-repeat;
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
-              transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
-}
-html[data-motion="ornate"] .entered .view-card::after {
   opacity: 0.65;
-  transform: scale(1);
-  animation: lm-bat 5s ease-in-out infinite;
 }
-@keyframes lm-bat {
-  0%, 100% { opacity: 0.7;  background-color: var(--border-color); }
-  20%      { opacity: 0.18; background-color: var(--border-color); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
-  62%      { opacity: 0.25; background-color: var(--border-color); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
-}
-/* hover：红色覆盖 */
-html[data-motion="ornate"] .view-card:hover {
-  background: #c0392b !important;
-  color: #fff !important;
-}
-
 /* ══ Ornate：歌曲列表小按钮四边 currentColor 延展 ══ */
-html[data-motion="ornate"] .song-btn { position: relative; }
-html[data-motion="ornate"] .song-btn::before {
+html[data-theme^="ornate-"] .song-btn { position: relative; }
+html[data-theme^="ornate-"] .song-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -1609,7 +1822,7 @@ html[data-motion="ornate"] .song-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .song-btn:hover::before {
+html[data-theme^="ornate-"] .song-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

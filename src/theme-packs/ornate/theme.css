@@ -1,0 +1,150 @@
+:root[data-theme^="ornate-"] {
+  /* 方案时长（更长、更舒展） */
+  --motion-duration-instant: 0.16s;
+  --motion-duration-micro:    0.2s;
+  --motion-duration-btn-transform: 0.22s;
+  --motion-duration-fast:    0.26s;
+  --motion-duration-medium:  0.32s;
+  --motion-duration-normal:  0.36s;
+  --motion-duration-slow:    0.48s;
+  --motion-duration-slower:  0.6s;
+  --motion-duration-glacial: 1s;
+  --motion-easing-standard:  cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-easing-enter:     cubic-bezier(0.19, 1, 0.22, 1);
+  --motion-easing-leave:     cubic-bezier(0.7, 0, 0.84, 0);
+  --motion-easing-spring:    cubic-bezier(0.22, 1.4, 0.36, 1);
+  --motion-easing-spark:     cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-easing-swipe:     cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-stagger-base:     0.36s;
+  --motion-stagger-interval: 0.05s;
+}
+
+:root[data-theme^="ornate-"] {
+  --scene-enter: theme-ornate-in;
+  --scene-panel: theme-ornate-panel;
+  --scene-press: theme-ornate-press;
+  --scene-press-time: 220ms;
+  --scene-signal: theme-ornate-signal;
+  --scene-signal-time: 480ms;
+  --scene-duration: 360ms;
+  --scene-beat: 65ms;
+}
+
+:root[data-theme="ornate-light"],
+.theme-preview[data-preview-theme="ornate-light"] {
+    --bg-primary: #e8edf2;
+    --bg-secondary: #f7f9fc;
+    --bg-sidebar: #dce3eb;
+    --text-primary: #252d37;
+    --border-color: #637181;
+    --btn-hover-bg: #465569;
+    --btn-hover-text: #f5f8fc;
+    --tooltip-bg: #344252;
+    --tooltip-text: #f5f8fc;
+    --progress-bg: #cbd4df;
+    --progress-fill: #607489;
+    --disabled-bg: #e0e6ed;
+    --disabled-text: #646f7d;
+    --disabled-border: #aab6c4;
+    --ornate-gilt: #74869b;
+    --ornate-velvet: #4f5e70;
+    --ornate-patina: #8a9bab;
+    --ornate-hover-overlay: #4a596b;
+}
+
+:root[data-theme="ornate-dark"],
+.theme-preview[data-preview-theme="ornate-dark"] {
+    --bg-primary: #1c232c;
+    --bg-secondary: #27313d;
+    --bg-sidebar: #19212b;
+    --text-primary: #e8edf5;
+    --border-color: #a6b4c5;
+    --btn-hover-bg: #c6d2e0;
+    --btn-hover-text: #1e2936;
+    --tooltip-bg: #d5dfea;
+    --tooltip-text: #253241;
+    --progress-bg: #3d4a5a;
+    --progress-fill: #c6d2e0;
+    --disabled-bg: #303a47;
+    --disabled-text: #96a3b4;
+    --disabled-border: #536173;
+    --ornate-gilt: #b8c7da;
+    --ornate-velvet: #8094ac;
+    --ornate-patina: #92a5b9;
+    --ornate-hover-overlay: #465567;
+}
+
+:root[data-theme^="ornate-"] {
+  --skin-edge: var(--ornate-gilt);
+  --skin-accent: var(--ornate-velvet);
+  --skin-focus: var(--ornate-gilt);
+  --skin-dialog-art: linear-gradient(178deg, color-mix(in srgb, var(--ornate-velvet) 17%, transparent), transparent 38%);
+  --skin-track-art: repeating-linear-gradient(125deg, transparent 0 4px, color-mix(in srgb, var(--ornate-gilt) 45%, transparent) 4px 5px);
+  --skin-lyric-art: radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--ornate-gilt) 15%, transparent), transparent 70%);
+  --skin-detail-art: radial-gradient(ellipse at 18% 2%, color-mix(in srgb, var(--ornate-velvet) 18%, transparent), transparent 44%);
+  --skin-detail-rule: var(--ornate-gilt);
+  --skin-lyric-font: Baskerville, "Palatino Linotype", Georgia, "Songti SC", SimSun, serif;
+}
+
+:root[data-theme^="ornate-"] .lyrics-frame {
+  box-shadow: inset 0 0 0 1px var(--skin-line), inset 0 0 0 5px var(--skin-line);
+}
+
+/* 该主题的主窗口外观。 */
+html[data-theme^="ornate-"] :is(.rc-title-bar, .rc-sub-sidebar, .rc-global-player) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ornate-gilt) 64%, transparent),
+                inset 0 0 0 4px color-mix(in srgb, var(--ornate-velvet) 15%, transparent);
+}
+
+html[data-theme="ornate-light"] { --immersive-wash: rgba(232, 240, 249, 0.72); }
+html[data-theme="ornate-dark"] { --immersive-wash: rgba(20, 28, 40, 0.84); }
+
+/* 银边在悬停时出现在现有表面内，不改变卡片或按钮尺寸。 */
+html[data-theme^="ornate-"] :is(.song-item, .local-item-hover, .playlist-item, .diary-song)::after {
+  box-shadow: inset 0 1px 0 #e5effa9c, inset 0 -1px 0 #d4e3f382;
+  transition-duration: 0s, 340ms;
+}
+html[data-theme^="ornate-"] :is(.song-item, .local-item-hover, .playlist-item, .diary-song):hover {
+  color: #f5f8fc;
+}
+html[data-theme^="ornate-"] :is(.view-card, .control-btn, .rc-global-btn, .sp-btn, .tab-toggle):not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px var(--ornate-gilt), inset 0 2px 0 color-mix(in srgb, var(--ornate-gilt) 40%, transparent);
+}
+
+html[data-theme^="ornate-"] :is(.tab-toggle, .rc-global-btn, .tl-entry-btn):focus-visible {
+    outline: 3px double var(--ornate-gilt);
+    outline-offset: 2px;
+}
+
+html[data-theme^="ornate-"] :is(.local-header, .detail-header, .history-header, .tl-header, .sp-header,
+    .playlist-header, .stats-header, .diary-header) {
+    background-image:
+        linear-gradient(90deg, transparent, color-mix(in srgb, var(--ornate-gilt) 62%, transparent), transparent),
+        radial-gradient(circle at 4px 3px, color-mix(in srgb, var(--ornate-gilt) 50%, transparent) 1px, transparent 1.8px),
+        radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--ornate-velvet) 20%, transparent), transparent 77%);
+    background-repeat: no-repeat, repeat-x, no-repeat;
+    background-position: center 6px, center top, center;
+    background-size: 86% 1px, 8px 6px, 100% 100%;
+}
+
+html[data-theme^="ornate-"] :is(h1, h2, h3, .song-info, .imm-scene__value) {
+    font-family: "Baskerville", "Palatino Linotype", "Georgia", "Songti SC", "SimSun", serif;
+    font-variant-numeric: oldstyle-nums;
+}
+
+html[data-theme^="ornate-"] :is(.rc-sub-sidebar, .rc-global-player) {
+    background-image:
+        repeating-linear-gradient(110deg, transparent 0 13px, color-mix(in srgb, var(--ornate-gilt) 8%, transparent) 13px 14px),
+        linear-gradient(110deg, color-mix(in srgb, var(--ornate-velvet) 17%, transparent),
+            transparent 52%, color-mix(in srgb, var(--ornate-patina) 13%, transparent));
+}
+
+html[data-theme^="ornate-"] :is(.view-card, .playlist-item, .diary-card, .stat-card, .report-card) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ornate-gilt) 45%, transparent),
+                inset 0 0 0 4px color-mix(in srgb, var(--border-color) 9%, transparent);
+}
+
+html[data-theme^="ornate-"] :is(.rc-global-btn, .tab-toggle, .view-card-badge):not(:hover) {
+    background-image: linear-gradient(165deg, color-mix(in srgb, var(--ornate-gilt) 23%, transparent), transparent 52%,
+        color-mix(in srgb, var(--ornate-velvet) 9%, transparent));
+}

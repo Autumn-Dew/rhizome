@@ -33,24 +33,110 @@
       </div>
     </div>
 
-    <div class="rc-player-content">
+    <div ref="playerContent" class="rc-player-content">
       <router-view v-slot="{ Component }">
         <keep-alive :include="['LocalMusic']">
           <component :is="Component" />
         </keep-alive>
       </router-view>
     </div>
+
+    <Teleport to="body">
+      <div v-if="entrance" :key="entrance.id" class="route-entrance"
+           :class="'route-entrance--' + entrance.style" :style="entrance.bounds"
+           aria-hidden="true">
+        <PageEntranceArtwork :theme="entrance.style" :regions="entrance.regions"
+                             :data-entrance-id="entrance.id" @animationend.self="finishEntrance" />
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useGlobalTheme } from '@/composables/useGlobalTheme'
+import { themeArtworkStyle, themePageDuration } from '@/constants/themes'
+import PageEntranceArtwork from '@/components/player/PageEntranceArtwork.vue'
 
 const router = useRouter()
 const route = useRoute()
-const { themeClass, isDark, toggleTheme } = useGlobalTheme()
+const { themeClass, themeId, isDark, toggleTheme } = useGlobalTheme()
+const playerContent = ref(null)
+const entrance = ref(null)
+let entranceId = 0
+let entranceTimer
+
+const entranceTargets = [
+  '.local-header, .playlist-header, .history-header, .stats-header, .diary-header, .tl-header, .detail-header, .sp-header',
+  '.local-toolbar, .playlist-toolbar, .history-toolbar, .diary-toolbar, .tl-toolbar, .detail-toolbar, .sp-tabs, .player-controls',
+  '.song-list, .playlist-list, .view-grid, .diary-cards, .sp-panel-card, .lyrics-frame',
+]
+
+function mapEntranceRegions(content, bounds) {
+  const clamp = (value, limit) => Math.round(Math.min(limit, Math.max(0, value)))
+  return entranceTargets.flatMap(selector => {
+    const rect = content.querySelector(selector)?.getBoundingClientRect()
+    if (!rect) return []
+    const x = clamp((rect.left - bounds.left) / bounds.width * 1000, 1000)
+    const y = clamp((rect.top - bounds.top) / bounds.height * 600, 600)
+    const right = clamp((rect.right - bounds.left) / bounds.width * 1000, 1000)
+    const bottom = clamp((rect.bottom - bounds.top) / bounds.height * 600, 600)
+    if (right - x < 20 || bottom - y < 8) return []
+    const middle = Math.round((y + bottom) / 2)
+    return [{
+      x, y: middle,
+      frame: `M${x} ${y + 6}V${y}H${right}V${bottom}H${x}V${bottom - 6}`,
+      link: `M${x} ${middle}H${Math.round((x + 500) / 2)}L500 300`,
+    }]
+  })
+}
+
+function playEntrance() {
+  const content = playerContent.value
+  if (!content || !document.getElementById('app-main')?.classList.contains('revealed') ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const bounds = content.getBoundingClientRect()
+  const { left, top, width, height } = bounds
+  if (!width || !height) return
+  cancelEntrance()
+  const style = themeArtworkStyle(themeId.value, 'page')
+  const duration = themePageDuration(themeId.value)
+  entrance.value = {
+    id: ++entranceId,
+    style,
+    regions: style === 'ornate' ? [] : mapEntranceRegions(content, bounds),
+    bounds: { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px', '--entrance-time': duration + 'ms' },
+  }
+  entranceTimer = setTimeout(cancelEntrance, duration + 32)
+}
+
+function finishEntrance(event) {
+  if (entrance.value?.id === Number(event.currentTarget.dataset.entranceId)) {
+    cancelEntrance()
+  }
+}
+
+function cancelEntrance() {
+  clearTimeout(entranceTimer)
+  entrance.value = null
+}
+
+function onSplashDone() {
+  requestAnimationFrame(playEntrance)
+}
+
+watch(() => route.path, playEntrance, { flush: 'post' })
+onMounted(() => {
+  window.addEventListener('splash-done', onSplashDone)
+  window.addEventListener('resize', cancelEntrance)
+  playEntrance()
+})
+onUnmounted(() => {
+  cancelEntrance()
+  window.removeEventListener('splash-done', onSplashDone)
+  window.removeEventListener('resize', cancelEntrance)
+})
 
 const isSettingsActive = computed(() => route.path === '/player/settings')
 
@@ -191,6 +277,18 @@ watch(() => route.path, updateActiveFromRoute)
   fill: none;
 }
 
+html[data-theme^="endfield-"] .rc-sub-func-btn {
+  background-image: linear-gradient(90deg, var(--btn-hover-bg), var(--btn-hover-bg));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 0 100%;
+}
+
+html[data-theme^="endfield-"] .rc-sub-func-btn:hover,
+html[data-theme^="endfield-"] .rc-sub-func-btn.active {
+  background-size: 100% 100%;
+}
+
 
 .rc-player-content {
   flex: 1;
@@ -203,8 +301,19 @@ watch(() => route.path, updateActiveFromRoute)
   display: none;
 }
 
+.route-entrance {
+  position: fixed;
+  z-index: 20;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-entrance { visibility: hidden; }
+}
+
 /* ── Ornate：侧边栏功能按钮——四边 currentColor 延展（hover 反色沿用 classic） ── */
-html[data-motion="ornate"] .rc-sub-func-btn::before {
+html[data-theme^="ornate-"] .rc-sub-func-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -220,7 +329,7 @@ html[data-motion="ornate"] .rc-sub-func-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .rc-sub-func-btn:hover::before {
+html[data-theme^="ornate-"] .rc-sub-func-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 </style>

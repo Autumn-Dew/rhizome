@@ -1,4 +1,17 @@
 import { describe, it, expect } from 'vitest'
+import { buildDiscoveryLists } from '@/utils/auto-playlists'
+
+it('prioritizes unheard tracks, artist variety and older favorites separately', () => {
+    const songs = [
+        { path: 'fresh-a', singer: 'A' }, { path: 'fresh-b', singer: 'B' },
+        { path: 'long-ago', singer: 'C' }, { path: 'yesterday', singer: 'A' },
+    ]
+    const now = new Date(2026, 8, 12)
+    const history = [{ path: 'long-ago', playAt: +new Date(2026, 3, 1) }, { path: 'yesterday', playAt: +new Date(2026, 8, 11) }]
+    expect(buildDiscoveryLists(songs, history, {}, now, 2)).toEqual({
+        weekly: ['fresh-a', 'fresh-b'], monthly: ['fresh-b', 'long-ago'], yearly: ['long-ago', 'yesterday'],
+    })
+})
 import { PERIODS, getPeriodKey, getPeriodRangeStart, PERIOD_META } from '@/utils/auto-playlists'
 
 describe('PERIODS', () => {

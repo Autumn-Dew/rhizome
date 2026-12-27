@@ -18,35 +18,34 @@ export function useDeleteConfirm() {
   const clickCount = ref(0)
   const hardClickCount = ref(0)
   let resetTimer = null
+  let hardResetTimer = null
 
-  function confirmDelete(targetId) {
+  function confirmDelete(targetId, action = '删除') {
     clearTimeout(resetTimer)
     if (lastTarget.value !== targetId) {
       lastTarget.value = targetId
-      clickCount.value = 1
-      playChargeSound(clickCount.value)
-      ElMessage({ message: `再点 ${requiredCount.value - 1} 次删除`, type: 'warning', duration: 1500, showClose: false })
-      resetTimer = setTimeout(resetConfirm, 3000)
-      return false
+      clickCount.value = 0
     }
     clickCount.value++
     playChargeSound(clickCount.value)
     const remaining = requiredCount.value - clickCount.value
     if (remaining > 0) {
-      ElMessage({ message: `再点 ${remaining} 次删除`, type: 'warning', duration: 1500, showClose: false })
+      ElMessage({ message: `再点 ${remaining} 次${action}`, type: 'warning', duration: 1500, showClose: false })
       resetTimer = setTimeout(resetConfirm, 3000)
       return false
     }
-    ElMessage({ message: '已删除', type: 'success', duration: 1000, showClose: false })
+    ElMessage({ message: `已${action}`, type: 'success', duration: 1000, showClose: false })
     resetConfirm()
     return true
   }
 
   function confirmHardDelete() {
+    clearTimeout(hardResetTimer)
     hardClickCount.value++
     playChargeSound(hardClickCount.value)
     const remaining = HARD_DELETE_COUNT - hardClickCount.value
     if (remaining > 0) {
+      hardResetTimer = setTimeout(() => { hardClickCount.value = 0 }, 4000)
       ElMessage({ message: `清除数据需确认 · 再点 ${remaining} 次`, type: 'error', duration: 2000, showClose: false })
       return false
     }

@@ -4,9 +4,10 @@
     <div class="rc-title-bar" :class="{ 'demo-active-bar': demoActive }">
       <h2>{{ demoActive ? 'Rhizome · 演示模式' : 'Rhizome · 音乐播放器' }}</h2>
       <div class="rc-window-controls">
-        <button class="rc-window-btn rc-btn-minimize" @click="minimize">─</button>
-        <button class="rc-window-btn rc-btn-maximize" @click="maximize">{{ isMaximized ? '❐' : '□' }}</button>
-        <button class="rc-window-btn rc-btn-close" @click="closeWindow">×</button>
+        <button type="button" aria-label="最小化" @click="minimize">─</button>
+        <button type="button" :aria-label="isMaximized ? '还原窗口' : '最大化'"
+                @click="maximize">{{ isMaximized ? '❐' : '□' }}</button>
+        <button type="button" aria-label="关闭窗口" @click="closeWindow">×</button>
       </div>
     </div>
 
@@ -43,18 +44,51 @@
 
     <SelectModal
         v-model:visible="openPlaylist"
-        :title="'播放列表'"
-        :items="playerStore.playList"
+        title="播放队列"
+        position="right"
+        half-width
+        max-height="100vh"
+        :items="queueRows"
         :model-value="currentPlaylistSong"
+        key-field="queueKey"
         :show-count="true"
         :show-index="true"
         :searchable="true"
         :title-field="'name'"
         :subtitle-field="'singer'"
-        :extra-field="'duration'"
+        :show-footer="true"
         :is-active-fn="isCurrentPlaylistSong"
         @select="onPlaylistSelect"
-    />
+    >
+      <template #item-content="{ item }">
+        <div class="queue-track-copy">
+          <span class="queue-track-title" :title="item.name">{{ item.name }}</span>
+          <span v-if="item.priority || item.singer" class="queue-track-meta">
+            <span v-if="item.priority" class="queue-priority">优先播放</span>{{ item.singer }}
+          </span>
+        </div>
+      </template>
+      <template #item-extra="{ item }">
+        <div class="queue-row-tools">
+          <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" aria-label="上移" title="上移" :disabled="item.position === 0"
+                  @click.stop="playerStore.editQueue(item.priority, item.position, -1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>
+          </button>
+          <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" aria-label="下移" title="下移" :disabled="item.last"
+                  @click.stop="playerStore.editQueue(item.priority, item.position, 1)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
+          </button>
+          <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" aria-label="从队列移除" title="移除"
+                  @click.stop="playerStore.editQueue(item.priority, item.position)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+          </button>
+        </div>
+      </template>
+      <template #footer>
+        <button class="rc-action-btn rc-global-btn" type="button" :disabled="!queueRows.length" @click="playerStore.clearQueue">清空队列</button>
+        <button class="rc-action-btn rc-global-btn" type="button" :disabled="!playerStore.queueUndo" @click="playerStore.undoQueueEdit">撤销</button>
+      </template>
+    </SelectModal>
   </div>
 
   <!-- 演示模式 -->
@@ -74,11 +108,12 @@ import {useGlobalTheme} from '@/composables/useGlobalTheme'
 import {usePlayerStore} from '@/stores/playerStore'
 import {useLocalMusicStore} from '@/stores/localMusicStore'
 import {useShortcuts} from '@/composables/useShortcuts'
-import {useActionChain} from '@/composables/useActionChain'
+import {useActionChain, syncActionChainShortcuts} from '@/composables/useActionChain'
 import {useLyricOffset} from '@/composables/useLyricOffset'
 import {useDemoMode, useDemoTrigger} from '@/composables/useDemoMode'
-import { resolveLyrics } from '@/utils/lyrics'
-import { K_VOLUME, K_LYRIC_SIZE, K_LYRIC_ALIGN, K_DESKTOP_LYRICS_VIS, K_DESKTOP_LYRICS_LCK, K_PLAYER_STATE, K_DESKTOP_LYRICS_BG } from '@/constants/storage-keys'
+import { findTimedLyricIndex } from '@/utils/lyrics'
+import { K_VOLUME, K_LYRIC_SIZE, K_LYRIC_ALIGN, K_DESKTOP_LYRICS_VIS, K_DESKTOP_LYRICS_LCK, K_PLAYER_STATE, K_DESKTOP_LYRICS_BG, K_DESKTOP_LYRICS_SNAP } from '@/constants/storage-keys'
+import { lyricsSnapDistance } from '../../electron/lib/lyrics-position.mjs'
 
 import GlobalPlayer from '@/components/player/GlobalPlayer.vue'
 import SelectModal from '@/components/common/SelectModal.vue'
@@ -91,9 +126,9 @@ import { useAudioDevice } from '@/composables/useAudioDevice'
 
 const router = useRouter()
 const route = useRoute()
-const { themeClass, toggleTheme, isDark } = useGlobalTheme()
+const { themeClass, theme, appearanceId, toggleTheme, isDark } = useGlobalTheme()
 const playerStore = usePlayerStore()
-const { offsetSeconds } = useLyricOffset()
+const { offsetSeconds, lyricsFor } = useLyricOffset()
 const audioDevice = useAudioDevice()
 // 音频设备热插拔：接入新设备自动切换，当前设备断开回退系统默认
 const onDeviceChange = () => audioDevice.syncDeviceChange(() => playerStore.audio)
@@ -123,6 +158,7 @@ function dismissScreensaver() {
   showScreensaver.value = false
   resetIdle()
 }
+watch(screensaverEnabled, dismissScreensaver)
 
 // 统一 Splash dismiss 处理（屏保 or Demo 开场/结束）
 function onSplashDismiss() {
@@ -146,6 +182,8 @@ demo.configure({
     desktopLyricsVisible.value = true
     localStorage.setItem(K_DESKTOP_LYRICS_VIS, 'true')
     window.electron?.showDesktopLyrics?.()
+    sendLyricsTiming()
+    if (playerStore.isPlaying) startSyncTimer()
   },
   hideLyrics: () => {
     if (!desktopLyricsVisible.value) return
@@ -205,7 +243,6 @@ const onToggleDesktopLyrics = () => {
   localStorage.setItem(K_DESKTOP_LYRICS_VIS, desktopLyricsVisible.value.toString())
   if (desktopLyricsVisible.value) {
     window.electron?.showDesktopLyrics?.()
-    // 立即发送当前歌词状态并启动RAF
     sendLyricsTiming()
     if (playerStore.isPlaying) {
       startSyncTimer()
@@ -223,70 +260,42 @@ const onToggleLyricLock = () => {
 }
 
 // ========== 桌面歌词：推送（发送行时间信息，歌词窗口本地插值） ==========
-let lastLyricIdx = -1
-
-function getLyricsArray() {
-  const song = playerStore.currentSong
-  return resolveLyrics(song)
-}
+const desktopLines = computed(() => lyricsFor(playerStore.currentSong).filter(line => line.time < 999999))
+const desktopOffset = computed(() => offsetSeconds(playerStore.currentSong?.path))
+const desktopTime = computed(() => playerStore.currentTime + desktopOffset.value)
+const desktopLineIndex = computed(() => findTimedLyricIndex(desktopLines.value, desktopTime.value))
 
 function getCurrentLineInfo() {
-  const list = getLyricsArray()
-  if (!list.length) return null
-  const now = playerStore.currentTime + offsetSeconds()
-  let idx = 0
-  for (let i = 0; i < list.length; i++) { if (list[i].time <= now) idx = i }
+  const list = desktopLines.value
+  const idx = desktopLineIndex.value
+  if (idx < 0) return null
   const line = list[idx]
   const start = line.time
   const end = idx + 1 < list.length ? list[idx + 1].time : (playerStore.duration || start + 5)
-  const elapsed = Math.max(0, now - start)
-  return { idx, text: line.text || '', start, end, elapsed }
+  const elapsed = Math.max(0, desktopTime.value - start)
+  return { text: line.text || '', start, end, elapsed }
 }
 
-function sendLyricsTiming(forcePaused) {
+function sendLyricsTiming() {
   if (!desktopLyricsVisible.value) return
   const info = getCurrentLineInfo()
-  const isPlaying = playerStore.isPlaying && !forcePaused
-  if (!info) {
-    // 无歌词时发送占位文本
-    window.electron?.updateDesktopLyrics?.({
-      text: '',
-      lineStartTime: 0, lineEndTime: 1, elapsed: 0,
-      paused: true,
-      themeClass: themeClass.value,
-      fontSize: Number(localStorage.getItem(K_LYRIC_SIZE) || 14),
-      align: localStorage.getItem(K_LYRIC_ALIGN) || 'center',
-      bgOpacity: Number(localStorage.getItem(K_DESKTOP_LYRICS_BG) || 100) / 100,
-    })
-    lastLyricIdx = -1
-    return
-  }
-
-  const fontSize = Number(localStorage.getItem(K_LYRIC_SIZE) || 14)
-  const align = localStorage.getItem(K_LYRIC_ALIGN) || 'center'
-  const bgOpacity = Number(localStorage.getItem(K_DESKTOP_LYRICS_BG) || 100) / 100
-  const data = {
-    text: info.text,
-    lineStartTime: info.start,
-    lineEndTime: info.end,
-    elapsed: info.elapsed,
-    paused: !isPlaying,
+  window.electron?.updateDesktopLyrics?.({
+    text: info?.text || '',
+    lineStartTime: info?.start ?? 0,
+    lineEndTime: info?.end ?? 0,
+    elapsed: info?.elapsed ?? 0,
+    paused: !info || !playerStore.isPlaying,
     themeClass: themeClass.value,
-    fontSize,
-    align,
-    bgOpacity,
-  }
-
-  // 仅在行索引变化或播放状态切换时发送
-  if (info.idx !== lastLyricIdx || forcePaused !== undefined) {
-    lastLyricIdx = info.idx
-    window.electron?.updateDesktopLyrics?.(data)
-  }
-
-  // 播放中且行未变时，周期性同步（每 2 秒纠正漂移）
-  if (isPlaying && info.idx === lastLyricIdx) {
-    // 不发送，让本地插值运行。但首次/切歌必须发。
-  }
+    themeId: appearanceId.value,
+    themeColors: {
+      background: theme.value.surfaces?.desktopLyrics?.background ?? theme.value.palette?.highlight,
+      foreground: theme.value.surfaces?.desktopLyrics?.foreground ?? theme.value.palette?.highlightText,
+      border: theme.value.surfaces?.desktopLyrics?.border ?? theme.value.palette?.border,
+    },
+    fontSize: Number(localStorage.getItem(K_LYRIC_SIZE) || 14),
+    align: localStorage.getItem(K_LYRIC_ALIGN) || 'center',
+    bgOpacity: Number(localStorage.getItem(K_DESKTOP_LYRICS_BG) || 100) / 100,
+  })
 }
 
 // 周期性同步定时器（防止时钟漂移）
@@ -303,50 +312,23 @@ function stopSyncTimer() {
   if (syncTimer) { clearInterval(syncTimer); syncTimer = null }
 }
 
-// 行变化检测
-watch(() => playerStore.currentTime, () => {
-  if (!desktopLyricsVisible.value || !playerStore.isPlaying) return
-  const list = getLyricsArray()
-  if (!list.length) return
-  const now = playerStore.currentTime
-  let idx = 0
-  for (let i = 0; i < list.length; i++) { if (list[i].time <= now) idx = i }
-  if (idx !== lastLyricIdx) {
-    sendLyricsTiming()
-  }
+watch([desktopLines, desktopLineIndex, desktopOffset, theme], sendLyricsTiming)
+watch(() => playerStore.audio, (audio, _, onCleanup) => {
+  audio?.addEventListener('seeked', sendLyricsTiming)
+  onCleanup(() => audio?.removeEventListener('seeked', sendLyricsTiming))
 })
 
 // 启停控制
 watch(() => playerStore.isPlaying, (playing) => {
   if (!desktopLyricsVisible.value) return
-  if (playing) {
-    sendLyricsTiming()  // 恢复播放，发送当前行时间基准
-    startSyncTimer()
-  } else {
-    sendLyricsTiming(true)  // 暂停，elapsed 冻结
-    stopSyncTimer()
-  }
-})
-
-// 切歌
-watch(() => playerStore.currentSong, () => {
-  if (!desktopLyricsVisible.value) return
-  lastLyricIdx = -1
-  sendLyricsTiming(!playerStore.isPlaying)
-  if (playerStore.isPlaying) startSyncTimer()
-})
-
-// 主题切换
-watch(themeClass, () => {
-  if (desktopLyricsVisible.value) sendLyricsTiming(!playerStore.isPlaying)
+  sendLyricsTiming()
+  if (playing) startSyncTimer()
+  else stopSyncTimer()
 })
 
 // 桌面歌词背景透明度变化时立即同步
-function onLyricBgChanged() {
-  if (desktopLyricsVisible.value) sendLyricsTiming(!playerStore.isPlaying)
-}
-onMounted(() => window.addEventListener('lyric-bg-changed', onLyricBgChanged))
-onUnmounted(() => window.removeEventListener('lyric-bg-changed', onLyricBgChanged))
+onMounted(() => window.addEventListener('lyric-settings-changed', sendLyricsTiming))
+onUnmounted(() => window.removeEventListener('lyric-settings-changed', sendLyricsTiming))
 
 useShortcuts({
   togglePlay: () => playerStore.togglePlay(),
@@ -386,17 +368,23 @@ onMounted(() => {
   }
 
   // 恢复桌面歌词状态 —— 等 splash 结束后再显示
+  window.electron?.setDesktopLyricsSnapDistance?.(lyricsSnapDistance(localStorage.getItem(K_DESKTOP_LYRICS_SNAP)))
   const restoreDesktopLyrics = () => {
-    if (!desktopLyricsVisible.value) return
+    if (!desktopLyricsVisible.value) {
+      window.electron?.hideDesktopLyrics?.()
+      return
+    }
     window.electron?.showDesktopLyrics?.()
     if (desktopLyricsLocked.value) {
       window.electron?.setDesktopLyricsLock?.(true)
     }
-    sendLyricsTiming(!playerStore.isPlaying)
+    sendLyricsTiming()
     if (playerStore.isPlaying) startSyncTimer()
   }
   // 从文件同步锁定状态（优先级高于 localStorage）
-  window.electron?.getDesktopLyricsLock?.().then(locked => {
+  const storedLock = localStorage.getItem(K_DESKTOP_LYRICS_LCK)
+  const legacyLock = storedLock === null ? undefined : storedLock === 'true'
+  Promise.resolve(window.electron?.getDesktopLyricsLock?.(legacyLock)).then(locked => {
     if (locked !== null && locked !== undefined) {
       desktopLyricsLocked.value = !!locked
       localStorage.setItem(K_DESKTOP_LYRICS_LCK, String(!!locked))
@@ -404,6 +392,9 @@ onMounted(() => {
       // IPC 不可用时回退 localStorage
       desktopLyricsLocked.value = localStorage.getItem(K_DESKTOP_LYRICS_LCK) === 'true'
     }
+  }).catch(error => {
+    console.warn('[lyrics] 无法读取歌词锁定状态', error)
+    desktopLyricsLocked.value = legacyLock === true
   }).finally(() => {
     // 无论是否读到文件，都要继续恢复流程
     const splash = document.getElementById('rhizome-splash')
@@ -414,61 +405,47 @@ onMounted(() => {
     }
   })
 
-  // 关闭/刷新时保存播放状态
-  window.addEventListener('beforeunload', () => playerStore.savePlayerState?.())
-
   // 恢复上次播放状态
-  const savedState = localStorage.getItem(K_PLAYER_STATE)
-  if (savedState && !playerStore.currentSong) {
-    try {
-      const state = JSON.parse(savedState)
-      if (!state.songPath) throw 0
-      const localStore = useLocalMusicStore()
-      const restoreSong = () => {
+  if (localStorage.getItem(K_PLAYER_STATE) && !playerStore.currentSong) {
+    const localStore = useLocalMusicStore()
+    const restoreSong = () => {
+      try {
+        const state = JSON.parse(localStorage.getItem(K_PLAYER_STATE))
+        if (!state || playerStore.currentSong) return
         const song = localStore.songList.find(s => s.path === state.songPath)
-        if (!song) return
         // 恢复歌单和播放模式
-        if (state.playlistPaths?.length) {
-          const list = state.playlistPaths
-            .map(p => localStore.songList.find(s => s.path === p))
-            .filter(Boolean)
-          if (list.length) playerStore.setPlayList(list)
-        }
-        if (state.playMode) playerStore.playMode = state.playMode
-        // 设置歌曲但不播放
-        playerStore.currentSong = song
-        playerStore.currentTime = state.currentTime || 0
-        playerStore.duration = song.duration || 0
-        playerStore.isPlaying = false
+        const byPath = new Map(localStore.songList.filter(item => item.exists !== false).map(item => [item.path, item]))
+        const list = Array.isArray(state.playlistPaths)
+          ? state.playlistPaths.map(path => byPath.get(path)).filter(Boolean) : []
+        playerStore.setPlayList(Array.isArray(state.playlistPaths) ? list : [...byPath.values()])
+        if (state.playMode) playerStore.setPlayMode(state.playMode)
         playerStore.setAudioVolume(state.volume ?? 1)
-        // 创建 audio 但不播放
-        if (!playerStore.audio) {
-          const a = new Audio(song.playUrl || song.path)
-          a.volume = state.volume ?? 1
-          a.currentTime = state.currentTime || 0
-          a.ontimeupdate = () => { playerStore.currentTime = a.currentTime || 0 }
-          a.onended = () => { playerStore.isPlaying = false; playerStore.currentTime = 0 }
-          playerStore.audio = a
+        playerStore.restoreQueue(Array.isArray(state.nextPaths) ? state.nextPaths.map(path => byPath.get(path)).filter(Boolean) : [],
+          state.queueAnchorPath)
+        if (song && song.exists !== false) {
+          playerStore.playGlobalSong(song, { autoplay: false, startAt: state.currentTime, keepQueueAnchor: true, index: state.queueIndex })
         }
-      }
-      if (localStore.loaded) restoreSong()
-      else {
-        const unwatch = watch(() => localStore.loaded, (v) => { if (v) { restoreSong(); unwatch() } })
-      }
-    } catch {}
+      } catch {}
+    }
+    if (localStore.loaded) restoreSong()
+    else {
+      const unwatch = watch(() => localStore.loaded, (v) => { if (v) { restoreSong(); unwatch() } })
+    }
   }
 })
 
-// 动作链全局快捷键（主进程 Alt+数字 → IPC 到渲染进程）
 const { execute: acExec, chains: acList } = useActionChain()
-if (window.electron?.onActionChainExecute) {
-  window.electron.onActionChainExecute((index) => {
-    const chain = acList.value[index]
+let removeActionChainListener
+onMounted(() => {
+  removeActionChainListener = window.electron?.onActionChainExecute?.(id => {
+    const chain = acList.value.find(item => item.id === id)
     if (chain) { playShortcutSound(); acExec(chain) }
   })
-}
+  void syncActionChainShortcuts()
+})
 
 onUnmounted(() => {
+  removeActionChainListener?.()
   stopSyncTimer()
   navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange)
 })
@@ -478,6 +455,17 @@ watch(volume, (val) => {
 })
 
 const currentPlaylistSong = computed(() => playerStore.currentSong)
+const queueRows = computed(() => [
+  ...playerStore.nextQueue.map((track, position, queue) => ({
+    ...track, track, position, priority: true, last: position === queue.length - 1, queueKey: `next-${position}-${track.path}`,
+  })),
+  ...playerStore.playList.map((track, position, queue) => ({
+    ...track, track, position, priority: false, last: position === queue.length - 1, queueKey: `list-${position}-${track.path}`,
+  })),
+])
+const showQueue = () => { openPlaylist.value = true }
+onMounted(() => window.addEventListener('open-play-queue', showQueue))
+onUnmounted(() => window.removeEventListener('open-play-queue', showQueue))
 
 const isCurrentPlaylistSong = (item, selectedValue) => {
   if (!selectedValue) return false
@@ -486,7 +474,8 @@ const isCurrentPlaylistSong = (item, selectedValue) => {
 }
 
 const onPlaylistSelect = (song) => {
-  playerStore.playSongInList(song)
+  if (song.priority) playerStore.playQueuedTrack(song.position)
+  else playerStore.playSongInList(song.track, song.position)
 }
 
 const goToSongDetail = () => {
@@ -497,6 +486,14 @@ const goToSongDetail = () => {
 </script>
 
 <style scoped>
+.queue-track-copy { display: grid; align-content: center; gap: 2px; min-width: 0; }
+.queue-track-title, .queue-track-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.queue-track-title { font-size: 12px; line-height: 1.4; }
+.queue-track-meta { font-size: 10px; line-height: 1.4; opacity: .72; }
+.queue-priority { padding-inline-end: 6px; margin-inline-end: 6px; border-inline-end: 1px solid currentColor; }
+.queue-row-tools { display: flex; gap: 3px; }
+.queue-row-tools .rc-action-icon { inline-size: 24px; block-size: 24px; min-block-size: 24px; }
+.queue-row-tools svg { inline-size: 13px; block-size: 13px; }
 .rc-main-container {
   width: 100vw;
   height: 100vh;
@@ -508,6 +505,7 @@ const goToSongDetail = () => {
 }
 
 .rc-title-bar {
+  position: relative;
   height: 32px;
   display: flex;
   align-items: center;
@@ -524,6 +522,39 @@ const goToSongDetail = () => {
   font-size: 13px;
 }
 
+.theme-endfield-light .rc-title-bar,
+.theme-endfield-dark .rc-title-bar {
+  background: #161616;
+  border-bottom: 2px solid #161616;
+  color: #ededed;
+}
+
+.theme-endfield-light .rc-title-bar::before,
+.theme-endfield-dark .rc-title-bar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--ef-strip);
+  pointer-events: none;
+}
+
+.theme-endfield-light .rc-title-bar h2,
+.theme-endfield-dark .rc-title-bar h2 {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.theme-endfield-light .rc-title-bar h2::before,
+.theme-endfield-dark .rc-title-bar h2::before {
+  content: '// ';
+  color: var(--ef-signal);
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  letter-spacing: 0;
+}
+
 .rc-window-controls {
   position: absolute;
   right: 0;
@@ -533,24 +564,28 @@ const goToSongDetail = () => {
   -webkit-app-region: no-drag;
 }
 
-.rc-window-btn {
+.rc-title-bar .rc-window-controls > button {
+  all: unset;
   width: 32px;
   height: 100%;
-  border: none;
-  background: transparent;
+  color: inherit;
+  background-color: transparent;
+  -webkit-app-region: no-drag;
   cursor: pointer;
-  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-primary);
+  transition: background-color var(--motion-duration-fast) var(--motion-easing-standard),
+              color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
-.rc-btn-minimize:hover,
-.rc-btn-maximize:hover,
-.rc-btn-close:hover {
-  background: var(--btn-hover-bg);
-  color: var(--btn-hover-text);
+.rc-title-bar .rc-window-controls > button:is(:hover, :focus-visible) {
+  background-color: var(--skin-highlight, var(--btn-hover-bg));
+  color: var(--skin-highlight-ink, var(--btn-hover-text));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-title-bar .rc-window-controls > button { transition: none; }
 }
 
 .rc-content-page {
@@ -658,25 +693,4 @@ const goToSongDetail = () => {
   to   { opacity: 0.6; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
-/* ── Ornate：标题栏窗口按钮——四边 currentColor 延展（hover 反色沿用 classic） ── */
-html[data-motion="ornate"] .rc-window-btn { position: relative; }
-html[data-motion="ornate"] .rc-window-btn::before {
-  content: '';
-  position: absolute; inset: 1px;
-  pointer-events: none;
-  background:
-    linear-gradient(currentColor, currentColor) left top no-repeat,
-    linear-gradient(currentColor, currentColor) right top no-repeat,
-    linear-gradient(currentColor, currentColor) left bottom no-repeat,
-    linear-gradient(currentColor, currentColor) right bottom no-repeat,
-    linear-gradient(currentColor, currentColor) left top no-repeat,
-    linear-gradient(currentColor, currentColor) left bottom no-repeat,
-    linear-gradient(currentColor, currentColor) right top no-repeat,
-    linear-gradient(currentColor, currentColor) right bottom no-repeat;
-  background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
-  transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
-}
-html[data-motion="ornate"] .rc-window-btn:hover::before {
-  background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
-}
 </style>

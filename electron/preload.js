@@ -2,7 +2,9 @@ const { contextBridge, ipcRenderer } = require("electron")
 const mm = require("music-metadata")
 const path = require("path")
 const fs = require("fs/promises")
-const { parseLRC } = require("./lib/lrc.cjs")
+const { createHash } = require("node:crypto")
+const { pathToFileURL } = require("node:url")
+const { parseLRC, decodeLyricText } = require("./lib/lrc.cjs")
 
 // ── 工具函数 ──
 const normalizeText = (s) => (s || "").toLowerCase().replace(/[\s\u3000]+/g, " ").trim()
@@ -20,6 +22,25 @@ const COVER_NAMES = ["cover.jpg", "cover.png", "cover.webp", "cover.jpeg",
   "AlbumArt.jpg", "AlbumArt.png", "front.jpg", "front.png"]
 
 const MIME_MAP = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" }
+
+const ARTWORK_EXTENSIONS = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/bmp": ".bmp" }
+let artworkDirectory
+
+async function cacheArtwork(cover) {
+  const ext = ARTWORK_EXTENSIONS[cover.mime]
+  if (!ext) return ""
+  const bytes = Buffer.from(cover.url.slice(cover.url.indexOf(",") + 1), "base64")
+  const key = createHash("sha256").update(bytes).digest("hex")
+  artworkDirectory ??= ipcRenderer.invoke("get-artwork-cache-dir").catch(error => {
+    artworkDirectory = undefined
+    throw error
+  })
+  const file = path.join(await artworkDirectory, key + ext)
+  try { await fs.writeFile(file, bytes, { flag: "wx" }) } catch (error) {
+    if (error.code !== "EEXIST") throw error
+  }
+  return pathToFileURL(file).href
+}
 
 // ── 封面提取 ──
 const embCover = (pics) => {
@@ -52,6 +73,7 @@ const sideCover = async (fp) => {
 
 // ── 内嵌 / 侧车歌词提取 ──
 const extLyrics = async (fp, common, native, isFlac) => {
+  let embeddedLines = []
   // FLAC Vorbis Comment 中的 LYRICS 字段
   if (isFlac && native) {
     const ks = Object.keys(native)
@@ -62,13 +84,15 @@ const extLyrics = async (fp, common, native, isFlac) => {
           const item = tag[j]
           // { id, value } 格式 (music-metadata v11)
           if (typeof item === "object" && item !== null && item.id && item.value && typeof item.value === "string") {
-            if (item.id.toUpperCase() === "LYRICS" && item.value.indexOf("[00:") >= 0) {
+            if (["LYRICS", "UNSYNCEDLYRICS"].includes(item.id.toUpperCase())) {
               const p = parseLRC(item.value)
-              if (p.length > 0) return { lines: item.value.split(/\r?\n/).filter(Boolean), synced: p, source: "embedded" }
+              const lines = item.value.split(/\r?\n/).filter(line => line.trim())
+              if (p.length > 0) return { lines, synced: p, source: "embedded" }
+              if (!embeddedLines.length) embeddedLines = lines
             }
           }
           // 纯字符串格式
-          if (typeof item === "string" && item.indexOf("[00:") >= 0) {
+          if (typeof item === "string") {
             const p = parseLRC(item)
             if (p.length > 0) return { lines: item.split(/\r?\n/).filter(Boolean), synced: p, source: "embedded" }
           }
@@ -78,15 +102,23 @@ const extLyrics = async (fp, common, native, isFlac) => {
   }
 
   // mp3/wav 及其他通用路径
-  let bl = [], bs = []
-  if (common.lyrics && common.lyrics.length) {
-    const t = common.lyrics.map((x) => x.text || x).join("\n")
-    bl = t.split(/\r?\n/).filter(Boolean); bs = parseLRC(t)
-    if (bs.length > 0) return { lines: bl, synced: bs, source: "embedded" }
-  }
-  if (!bs.length && typeof common.unsyncedLyrics === "string" && common.unsyncedLyrics.trim()) {
-    bl = common.unsyncedLyrics.split(/\r?\n/).filter(Boolean); bs = parseLRC(common.unsyncedLyrics)
-    if (bs.length > 0) return { lines: bl, synced: bs, source: "embedded" }
+  for (const tag of [...(common.lyrics || []), common.unsyncedLyrics]) {
+    const text = typeof tag === "string" ? tag : tag?.text
+    if (typeof text === "string" && text.trim()) {
+      const lines = text.split(/\r?\n/).filter(line => line.trim())
+      const synced = parseLRC(text)
+      if (synced.length) return { lines, synced, source: "embedded" }
+      if (!embeddedLines.length) embeddedLines = lines
+    }
+    if (Array.isArray(tag?.syncText)) {
+      const lines = tag.syncText.map(line => line.text).filter(line => typeof line === "string" && line.trim())
+      if (!embeddedLines.length) embeddedLines = lines
+      if (tag.timeStampFormat !== mm.TimestampFormat.milliseconds) continue
+      const synced = tag.syncText.filter(line => Number.isFinite(line.timestamp) && line.timestamp >= 0 &&
+        typeof line.text === "string" && line.text.trim())
+        .map(line => ({ time: line.timestamp / 1000, text: line.text.trim() }))
+      if (synced.length) return { lines, synced, source: "embedded" }
+    }
   }
 
   // 侧车 LRC 文件
@@ -98,9 +130,10 @@ const extLyrics = async (fp, common, native, isFlac) => {
   for (let k = 0; k < cand.length; k++) {
     try {
       await fs.access(cand[k])
-      const ct = await fs.readFile(cand[k], "utf8")
+      const ct = decodeLyricText(await fs.readFile(cand[k]))
       const pp = parseLRC(ct)
-      return { lines: ct.split(/\r?\n/).map((l) => l.trim()).filter(Boolean), synced: pp, source: "sidecar-lrc" }
+      const lines = ct.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+      if (lines.length) return { lines, synced: pp, source: "sidecar-lrc" }
     } catch (ex) { /* 继续 */ }
   }
 
@@ -108,12 +141,12 @@ const extLyrics = async (fp, common, native, isFlac) => {
   try {
     const tp = fp.replace(/\.\w+$/, ".txt")
     await fs.access(tp)
-    const tc = await fs.readFile(tp, "utf8")
+    const tc = decodeLyricText(await fs.readFile(tp))
     const tl = tc.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     if (tl.length) return { lines: tl, synced: [], source: "sidecar-txt" }
   } catch (ex) { /* 继续 */ }
 
-  if (bl.length) return { lines: bl, synced: bs, source: "embedded" }
+  if (embeddedLines.length) return { lines: embeddedLines, synced: [], source: "embedded" }
   return { lines: [], synced: [], source: null }
 }
 
@@ -124,10 +157,13 @@ const BACKUP_KEYS = [
   { json: "rhizome_action_chains",          ls: "rhizome-action-chains" },
   { json: "rhizome_play_mode",              ls: "rhizome-play-mode" },
   { json: "rhizome_theme",                  ls: "rhizome-theme" },
+  { json: "rhizome_custom_theme_packs",      ls: "rhizome-custom-theme-packs" },
+  { json: "rhizome_hidden_theme_styles",    ls: "rhizome-hidden-theme-styles" },
   { json: "rhizome_lyric_size",             ls: "rhizome-lyric-size" },
   { json: "rhizome_lyric_align",            ls: "rhizome-lyric-align" },
   { json: "rhizome_desktop_lyrics_visible", ls: "rhizome-desktop-lyrics-visible" },
   { json: "rhizome_desktop_lyrics_locked",  ls: "rhizome-desktop-lyrics-locked" },
+  { json: "rhizome_desktop_lyrics_snap_distance", ls: "rhizome-desktop-lyrics-snap-distance" },
   { json: "rhizome_volume",                 ls: "rhizome-volume" },
   { json: "rhizome_player_state",           ls: "rhizome-player-state" },
   { json: "rhizome_audio_device",           ls: "rhizome-audio-device" },
@@ -137,6 +173,8 @@ const BACKUP_KEYS = [
   { json: "rhizome_weekly_enabled",         ls: "rhizome-weekly-playlists-enabled" },
   { json: "rhizome_delete_confirm",         ls: "rhizome-delete-confirm" },
   { json: "rhizome_lyric_offset",           ls: "rhizome-lyric-offset" },
+  { json: "rhizome_track_lyrics",           ls: "rhizome-track-lyrics" },
+  { json: "rhizome_listening_time",         ls: "rhizome-listening-time" },
   { json: "rhizome_song_cache",             ls: "rhizome-song-cache" },
   { json: "rhizome_report_generated",       ls: "rhizome-report-generated" },
   { json: "rhizome_sound_enabled",          ls: "rhizome-sound-enabled" },
@@ -145,6 +183,7 @@ const BACKUP_KEYS = [
   { json: "rhizome_sort_orders",            ls: "rhizome-sort-orders" },
   { json: "rhizome_report_auto",            ls: "rhizome-report-auto" },
   { json: "rhizome_screensaver_enabled",    ls: "rhizome-screensaver-enabled" },
+  { json: "rhizome_log_enabled",            ls: "rhizome-log-enabled" },
   { json: "local_playlists",                ls: "local_playlists" },
   { json: "local_playlist_songs",           ls: "local_playlist_songs" },
   { json: "playHistoryView",                ls: "playHistoryView" },
@@ -154,13 +193,38 @@ const BACKUP_KEYS = [
 
 // ── 暴露 API 到渲染进程 ──
 contextBridge.exposeInMainWorld("electron", {
+  importThemePack: () => ipcRenderer.invoke("import-theme-pack"),
+  exportThemePack: (pack) => ipcRenderer.invoke("export-theme-pack", pack),
+  exportThemeGuide: (markdown) => ipcRenderer.invoke("export-theme-guide", markdown),
   // 文件选择
   selectAudioFiles: () => ipcRenderer.invoke("select-audio-files"),
   selectAudioFolder: () => ipcRenderer.invoke("select-audio-folder"),
 
   // 持久化路径
   loadMusicPaths: () => ipcRenderer.invoke("load-music-paths"),
+  loadMusicIndex: () => ipcRenderer.invoke("load-music-index"),
+  reportLibraryVisible: (timings) => ipcRenderer.send("library-visible", timings),
+  saveMusicIndex: (index) => ipcRenderer.invoke("save-music-index", index),
+  getMusicFileStamp: async (fp) => {
+    try {
+      const stat = await fs.stat(fp)
+      if (!stat.isFile()) return null
+      const dir = path.dirname(fp)
+      const stem = path.basename(fp, path.extname(fp))
+      const sidecars = [...COVER_NAMES, stem + ".lrc", stem + ".txt"]
+      const prefix = stem.match(/^(.+?)\s*[-–—]\s*/)
+      if (prefix && prefix[1].length > 1) sidecars.push(prefix[1] + ".lrc")
+      const neighbors = await Promise.all(sidecars.map(async name => {
+        try {
+          const info = await fs.stat(path.join(dir, name))
+          return info.isFile() ? [info.size, info.mtimeMs] : null
+        } catch { return null }
+      }))
+      return JSON.stringify([stat.size, stat.mtimeMs, neighbors])
+    } catch { return null }
+  },
   saveMusicPaths: (p) => ipcRenderer.invoke("save-music-paths", p),
+  saveMusicLibrary: (paths, folders) => ipcRenderer.invoke("save-music-library", paths, folders),
   loadMusicFolders: () => ipcRenderer.invoke("load-music-folders"),
   saveMusicFolders: (f) => ipcRenderer.invoke("save-music-folders", f),
 
@@ -172,28 +236,36 @@ contextBridge.exposeInMainWorld("electron", {
   backupData() {
     const data = {}
     for (let i = 0; i < BACKUP_KEYS.length; i++) {
-      const val = localStorage.getItem(BACKUP_KEYS[i].ls)
-      if (val !== null) data[BACKUP_KEYS[i].json] = val
+      data[BACKUP_KEYS[i].json] = localStorage.getItem(BACKUP_KEYS[i].ls)
     }
     return ipcRenderer.invoke("backup-data", data)
   },
-  restoreData() {
-    return ipcRenderer.invoke("restore-data").then((result) => {
-      if (result && result.playlists) {
-        const p = result.playlists
-        for (let i = 0; i < BACKUP_KEYS.length; i++) {
-          const val = p[BACKUP_KEYS[i].json]
-          if (val !== undefined && val !== null) {
-            localStorage.setItem(BACKUP_KEYS[i].ls, val)
-          }
-        }
+  async restoreData() {
+    const result = await ipcRenderer.invoke("restore-data")
+    if (!result?.ok) return result
+    const restored = new Map(BACKUP_KEYS.filter(({ json }) => Object.hasOwn(result.playlists || {}, json))
+      .map(({ json, ls }) => [ls, result.playlists[json]]))
+    const previous = new Map([...restored.keys()].map(key => [key, localStorage.getItem(key)]))
+    const apply = (values) => {
+      for (const key of values.keys()) localStorage.removeItem(key)
+      for (const [key, value] of values) {
+        if (value !== null) localStorage.setItem(key, value)
       }
-      return result ? result.ok : false
-    })
+    }
+    try {
+      apply(restored)
+      const commit = await ipcRenderer.invoke("restore-data", result.token)
+      if (!commit?.ok) apply(previous)
+      return commit
+    } catch (error) {
+      apply(previous)
+      throw error
+    }
   },
 
   // 音频解析
-  parseAudio: async (fp) => {
+  toMusicFileUrl: (file) => typeof file === "string" && path.isAbsolute(file) ? pathToFileURL(file).href : file,
+  parseAudio: async (fp, indexed = false) => {
     if (typeof fp !== "string" || !fp) return null
     try {
       const meta = await mm.parseFile(fp, { duration: true, skipCovers: false, skipPostHeaders: false, includeChapters: false })
@@ -202,6 +274,13 @@ contextBridge.exposeInMainWorld("electron", {
       const artist = c.artist || "未知歌手"
       let cv = embCover(c.picture)
       if (!cv) cv = await sideCover(fp)
+      let coverUrl = cv?.url || ""
+      if (indexed && cv) {
+        try { coverUrl = await cacheArtwork(cv) } catch (error) {
+          console.warn("[artwork] cache write failed", error)
+          coverUrl = ""
+        }
+      }
       const isFlac = fp.toLowerCase().endsWith(".flac")
       const lr = await extLyrics(fp, c, meta.native, isFlac)
       let mtime = 0
@@ -215,7 +294,7 @@ contextBridge.exposeInMainWorld("electron", {
         duration: meta.format.duration || 0,
         durationFormat: fmtDur(meta.format.duration),
         songKey: genKey(title, artist),
-        coverUrl: cv ? cv.url : "", coverSource: cv ? cv.source : null,
+        coverUrl, coverSource: cv ? cv.source : null,
         lyrics: lr.lines, syncedLyrics: lr.synced, lyricsSource: lr.source,
         mtime,
         _raw: {
@@ -241,7 +320,7 @@ contextBridge.exposeInMainWorld("electron", {
     try {
       const lp = fp.replace(/\.\w+$/, ".lrc")
       await fs.access(lp)
-      const ct = await fs.readFile(lp, "utf8")
+      const ct = decodeLyricText(await fs.readFile(lp))
       return parseLRC(ct)
     } catch (e) { return [] }
   },
@@ -264,7 +343,11 @@ contextBridge.exposeInMainWorld("electron", {
   onToggleDesktopLyrics: (cb) => ipcRenderer.on("toggle-desktop-lyrics", cb),
   onToggleWindow: (cb) => ipcRenderer.on("toggle-window", cb),
   onWindowMaximized: (cb) => ipcRenderer.on("window-maximized", (_e, state) => cb(state)),
-  onActionChainExecute: (cb) => ipcRenderer.on("action-chain-execute", (_e, idx) => cb(idx)),
+  onActionChainExecute: (cb) => {
+    const listener = (_event, id) => cb(id)
+    ipcRenderer.on("action-chain-execute", listener)
+    return () => ipcRenderer.removeListener("action-chain-execute", listener)
+  },
 
   // 数据清除
   clearAllData: () => ipcRenderer.invoke("clear-all-data"),
@@ -274,17 +357,29 @@ contextBridge.exposeInMainWorld("electron", {
   setLogEnabled: (enabled) => ipcRenderer.send("set-log-enabled", !!enabled),
 
   // 退出前报告生成握手
-  onPrepareQuit: (cb) => ipcRenderer.on("prepare-quit", cb),
+  onPrepareQuit: (cb) => {
+    const listener = () => cb()
+    ipcRenderer.on("prepare-quit", listener)
+    return () => ipcRenderer.removeListener("prepare-quit", listener)
+  },
   sendQuitReady: () => ipcRenderer.send("quit-ready"),
 
   // 全局快捷键
   updateGlobalShortcuts: (list) => ipcRenderer.invoke("update-global-shortcuts", list),
+  updateActionChainShortcuts: (bindings, requiredId) => ipcRenderer.invoke("update-action-chain-shortcuts", bindings, requiredId),
 
   // 桌面歌词
   showDesktopLyrics: () => ipcRenderer.send("show-desktop-lyrics"),
   hideDesktopLyrics: () => ipcRenderer.send("hide-desktop-lyrics"),
   setDesktopLyricsLock: (locked) => ipcRenderer.send("set-desktop-lyrics-lock", locked),
-  getDesktopLyricsLock: () => ipcRenderer.invoke("get-desktop-lyrics-lock"),
+  getDesktopLyricsLock: (legacy) => ipcRenderer.invoke("get-desktop-lyrics-lock", legacy),
+  setDesktopLyricsSnapDistance: (distance) => ipcRenderer.send("set-desktop-lyrics-snap-distance", distance),
+  getDesktopLyricsPosition: () => ipcRenderer.invoke("get-desktop-lyrics-position"),
+  onDesktopLyricsPositionChanged(callback) {
+    const listener = (_event, position) => callback(position)
+    ipcRenderer.on("desktop-lyrics-position-changed", listener)
+    return () => ipcRenderer.removeListener("desktop-lyrics-position-changed", listener)
+  },
   updateDesktopLyrics: (data) => ipcRenderer.send("update-desktop-lyrics", data),
 
   // 系统托盘

@@ -1,6 +1,6 @@
-# Rhizome 架构（现状）
+# Rhizome 架构与审计基线
 
-> 本文记录 2026-09-08 审计时的实际代码结构（v1.0.8）。目标架构与差距见 docs/refactoring/master-plan.md §1。
+> 当前正式版为 1.1.0，模块与验证状态见[项目概览](project-overview.md)和[项目当前状态](../.ai/current-state.md)。本文的调用链规模、行数及问题清单保留 v1.0.8 审计基线，文中另有 1.1.0 的播放与迁移记录。
 
 ## 现状调用链（文字版）
 
@@ -24,8 +24,11 @@ OS / 文件系统（音频文件读取由 renderer 以本地路径直接 <audio 
 要点：
 
 - 播放核心在 renderer：`playerStore` 内部 `new Audio()`（全局唯一实例），Audio 事件驱动 currentTime/duration/ended。
+- 音乐由媒体元素直接输出到所选设备。详情页和沉浸页共用捕获流，使用静音 AudioContext 计算频谱。关闭频谱或暂停时释放捕获流。
 - localStorage 由 renderer 读写，key 经 `src/constants/storage-keys.js`（27 个键常量，`ALL_STORAGE_KEYS` 收录 25 个，RHZ-K1 除外）。
 - 文件型数据（音乐路径/文件夹、桌面歌词位置/锁定）已迁移到 main 进程的 userData JSON，localStorage 保留回退兼容（`localMusicStore.migrateIfNeeded`）。
+- 升级首次读取旧曲库时，合并仍留在 localStorage 的路径与文件夹。Windows 路径按大小写和分隔符去重，现有 JSON 的路径顺序和文件夹名称优先。写入成功后才移除旧键。歌词锁定文件缺失时，可从旧设置补建。
+- 旧歌单中能唯一匹配的曲目标识会转成路径，未找到或有多个候选的条目会保留。早期只有最近播放记录时，用实际已知的记录补齐历史。首次启动和导入旧备份使用相同的历史规则。
 - Media Session 有两条路径：renderer 侧 `navigator.mediaSession`（生效路径）与 main 侧 `media-update` 通道（已死，无调用方）。
 
 ## 分层现状与目标差距

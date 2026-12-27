@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "cockpit",
+  "label": "舱仪",
+  "variants": [
+    { "id": "cockpit-light", "label": "舱仪浅色", "class": "theme-cockpit-light", "dark": false },
+    { "id": "cockpit-dark", "label": "舱仪深色", "class": "theme-cockpit-dark", "dark": true }
+  ]
+}

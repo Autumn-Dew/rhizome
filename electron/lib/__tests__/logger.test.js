@@ -37,6 +37,7 @@ describe('logger.cjs', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rhizome-log-'))
     const lg = createLogger(dir)
     expect(lg.isEnabled()).toBe(false)
+    expect(fs.existsSync(lg.filePath)).toBe(false)
     lg.info('while-disabled')
     lg.setEnabled(true)
     expect(lg.isEnabled()).toBe(true)

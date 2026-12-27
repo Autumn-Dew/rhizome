@@ -66,6 +66,10 @@ export const EQ_PRESETS = {
 }
 
 // ── 动作链 ──
+export const ACTION_CHAIN_SHORTCUT_DEFAULTS = Array.from({ length: 5 }, (_, index) => ({
+  code: `Digit${index + 1}`, ctrl: true, shift: true, alt: false,
+}))
+
 export const ACTION_TYPES = [
   { type: 'play', label: '播放', params: [] },
   { type: 'pause', label: '暂停', params: [] },

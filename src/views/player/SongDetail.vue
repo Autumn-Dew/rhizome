@@ -10,7 +10,10 @@
 
       <div class="detail-main">
         <div class="album-section">
-          <div class="album-cover" @click="openSpectrum" title="点击打开频谱">
+          <div class="album-cover" role="button" tabindex="0" aria-label="进入沉浸模式"
+               @click="openSpectrum" @keydown.enter.prevent="openSpectrum"
+               @keydown.space.prevent="openSpectrum" @contextmenu.prevent="showTrackActions"
+               title="点击进入沉浸模式，右键打开歌曲操作">
             <img v-if="currentSong.coverUrl" :src="currentSong.coverUrl" alt="cover"/>
             <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <circle cx="12" cy="12" r="10" stroke-width="2"/>
@@ -82,6 +85,24 @@
 
         <div class="lyrics-section" :style="foldStyle('lyrics')">
           <div class="lyrics-frame" :style="{ '--border-progress': borderProgress }">
+            <div v-if="timedLyrics.length" class="lyric-tools" @keydown.esc.stop.prevent="calibrationOpen = false">
+              <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" title="单曲校准"
+                      aria-label="单曲校准" :aria-expanded="calibrationOpen" @click="calibrationOpen = !calibrationOpen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg>
+              </button>
+              <div v-if="calibrationOpen" class="rc-action-panel lyric-tools-panel">
+                <strong>单曲校准</strong>
+                <div class="lyric-offset">
+                  <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" aria-label="延后 50 毫秒"
+                          title="延后 50 ms" @click="adjustTrackOffset(currentSong.path, -50)">−</button>
+                  <output aria-live="polite">{{ trackOffset(currentSong.path) }} ms</output>
+                  <button class="rc-action-btn rc-action-icon rc-global-btn" type="button" aria-label="提前 50 毫秒"
+                          title="提前 50 ms" @click="adjustTrackOffset(currentSong.path, 50)">+</button>
+                  <button class="rc-action-btn rc-global-btn" type="button" @click="resetTrackCalibration(currentSong.path)">重置</button>
+                </div>
+                <small>点击歌词右侧的图标，将该行对齐到播放位置。</small>
+              </div>
+            </div>
             <div class="lyrics-wrapper" ref="lyricsBox">
               <div class="lyrics-container">
               <p
@@ -92,6 +113,10 @@
                   @click="clickToJump(line.time)"
               >
                 <span>{{ line.text }}</span>
+                <button v-if="calibrationOpen && line.time < 999999" class="rc-action-btn rc-action-icon rc-global-btn lyric-align-btn"
+                        type="button" title="对齐到当前播放点" aria-label="对齐到当前播放点" @click.stop="setLyricAtPlayhead(line)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v5m0 8v5M3 12h5m8 0h5"/></svg>
+                </button>
               </p>
               <p v-if="lyrics.length === 0" class="empty-lyrics">暂无歌词</p>
             </div>
@@ -113,6 +138,11 @@
     @done="onTransitionDone"
   />
 
+  <Teleport to="body">
+    <div v-if="detailActionsOpen" class="detail-actions-backdrop" @click.self="closeTrackActions">
+      <TrackActions :song="currentSong" current @queue="enqueueDetailTrack" @close="closeTrackActions" />
+    </div>
+  </Teleport>
   <SpectrumOverlay
     :visible="spectrumVisible"
     :coverUrl="currentSong.coverUrl || ''"
@@ -130,62 +160,71 @@ import { useGlobalTheme } from '@/composables/useGlobalTheme'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useLyricOffset } from '@/composables/useLyricOffset'
 import { formatTime } from '@/utils/format'
-import { resolveLyrics } from '@/utils/lyrics'
+import { findTimedLyricIndex } from '@/utils/lyrics'
 import SpectrumOverlay from '@/components/player/SpectrumOverlay.vue'
 import SpectrumTransition from '@/components/player/SpectrumTransition.vue'
+import TrackActions from '@/components/common/TrackActions.vue'
 
 const router = useRouter()
 const { themeClass } = useGlobalTheme()
 const playerStore = usePlayerStore()
-const { offsetSeconds } = useLyricOffset()
+const { offsetSeconds, lyricsFor, trackOffset, adjustTrackOffset, calibrateLine, resetTrackCalibration } = useLyricOffset()
 
 const currentSong = ref({})
-const lyrics = ref([])
-const currentLine = ref(0)
+const calibrationOpen = ref(false)
+const detailActionsOpen = ref(false)
+let trackActionsTrigger
+
+function showTrackActions(event) {
+  if (!currentSong.value.path) return
+  trackActionsTrigger = event.currentTarget
+  detailActionsOpen.value = true
+}
+
+function closeTrackActions() {
+  detailActionsOpen.value = false
+  trackActionsTrigger?.focus({ preventScroll: true })
+}
+
+function enqueueDetailTrack(next) {
+  playerStore.queueTrack(currentSong.value, next)
+  closeTrackActions()
+}
+const effectiveOffset = computed(() => offsetSeconds(currentSong.value.path))
+const lyrics = computed(() => lyricsFor(currentSong.value))
+const timedLyrics = computed(() => lyrics.value.filter(line => line.time < 999999))
+const currentLine = computed(() => currentSong.value?.path === playerStore.currentSong?.path
+  ? findTimedLyricIndex(timedLyrics.value, playerStore.currentTime + effectiveOffset.value)
+  : -1)
 const lyricsBox = ref(null)
 const statsRefreshKey = ref(0)
 const { entered, staggerStyle } = usePageEnter();
 const switching = ref(false)
+let songSwitchTimer
 
 onMounted(() => {
   if (!playerStore.currentSong) return router.back()
   currentSong.value = playerStore.currentSong
-  parseLyrics()
-  resetLyrics()
   updateLyricProgress()
 })
 
 watch(() => playerStore.currentSong, (val) => {
+  clearTimeout(songSwitchTimer)
+  calibrationOpen.value = false
+  detailActionsOpen.value = false
   if (val) {
     switching.value = true
     // 先播放覆盖动效，200ms 后再更新数据+展开
-    setTimeout(() => {
+    songSwitchTimer = setTimeout(() => {
       currentSong.value = val
-      parseLyrics()
-      resetLyrics()
+      if (currentLine.value < 0 && lyricsBox.value) lyricsBox.value.scrollTop = 0
       switching.value = false
     }, 200)
+  } else {
+    currentSong.value = {}
+    switching.value = false
   }
-}, { deep: true })
-
-// ==============================================
-// 歌词解析（优先使用预解析的时间戳数据）
-// ==============================================
-function parseLyrics() {
-  lyrics.value = resolveLyrics(currentSong.value)
-}
-
-// ==============================================
-// 重置：切歌回到第一行并居中
-// ==============================================
-function resetLyrics() {
-  currentLine.value = 0
-  nextTick(() => {
-    if (lyricsBox.value) {
-      lyricsBox.value.scrollTop = 0
-    }
-  })
-}
+})
 
 const progress = computed(() => {
   if (!playerStore.duration) return 0
@@ -201,25 +240,12 @@ const lyricProgress = ref(0)
 let lyricRAF = null
 
 function updateLyricProgress() {
-  if (!playerStore.isPlaying) {
-    lyricProgress.value = 0
-  } else {
-    const realTime = playerStore.audio?.currentTime || 0
-    const list = lyrics.value
-    const idx = currentLine.value
-    if (idx >= 0 && idx < list.length) {
-      const start = list[idx].time
-      const end = idx + 1 < list.length
-        ? list[idx + 1].time
-        : (playerStore.duration || start + 5)
-      if (end > start) {
-        const p = (realTime - start) / (end - start)
-        lyricProgress.value = Math.max(0, Math.min(1, p))
-      }
-    } else {
-      lyricProgress.value = 0
-    }
-  }
+  const list = timedLyrics.value
+  const idx = currentLine.value
+  const start = list[idx]?.time ?? 0
+  const end = list[idx + 1]?.time ?? (playerStore.duration || start + 5)
+  const now = (playerStore.audio?.currentTime ?? playerStore.currentTime) + effectiveOffset.value
+  lyricProgress.value = idx >= 0 && end > start ? Math.max(0, Math.min(1, (now - start) / (end - start))) : 0
   lyricRAF = requestAnimationFrame(updateLyricProgress)
 }
 
@@ -268,10 +294,15 @@ function startDraw() {
     analyser.getByteFrequencyData(dataArr)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     const fill = getComputedStyle(document.documentElement).getPropertyValue('--border-color').trim() || '#fff'
-    const barW = canvas.width / bufLen
-    for (let i = 0; i < bufLen; i++) {
-      const h = (dataArr[i] / 255) * canvas.height
-      ctx.fillStyle = fill
+    const barCount = Math.min(64, bufLen)
+    const barW = canvas.width / barCount
+    ctx.fillStyle = fill
+    for (let i = 0; i < barCount; i++) {
+      const first = Math.floor(i * bufLen / barCount)
+      const last = Math.floor((i + 1) * bufLen / barCount)
+      let sum = 0
+      for (let j = first; j < last; j++) sum += dataArr[j]
+      const h = (sum / ((last - first) * 255)) * canvas.height
       ctx.fillRect(i * barW, canvas.height - h, Math.max(barW - 1, 1), h)
     }
   }
@@ -282,36 +313,24 @@ function stopDraw() {
   if (animId) { cancelAnimationFrame(animId); animId = null }
 }
 
-// 播放/暂停
-watch(() => playerStore.isPlaying, (val) => {
-  if (val) {
-    engine.ensure()
+function updateSpectrum() {
+  if (playerStore.isPlaying && playerStore.audio && engine.connect(playerStore.audio)) {
     engine.resume()
-    engine.connect(playerStore.audio)
     startDraw()
   } else {
     stopDraw()
+    engine.disconnect()
   }
-})
+}
 
-// 切歌
-watch(() => playerStore.currentSong, (song) => {
-  if (song && playerStore.isPlaying) {
-    engine.connect(playerStore.audio)
-    startDraw()
-  }
-})
-
-onMounted(() => {
-  if (playerStore.isPlaying) {
-    engine.ensure()
-    engine.connect(playerStore.audio)
-    startDraw()
-  }
-})
+watch([() => playerStore.isPlaying, () => playerStore.audio], updateSpectrum, { flush: 'post' })
+onMounted(updateSpectrum)
 
 onUnmounted(() => {
+  clearTimeout(songSwitchTimer)
+  clearTimeout(scrollTimer)
   stopDraw()
+  engine.disconnect()
   stopLyricRAF()
 })
 
@@ -338,17 +357,6 @@ function scrollToCenter() {
 // ==============================================
 // 歌词自动跟随（不会乱跳）
 // ==============================================
-watch(() => playerStore.currentTime, (now) => {
-  const list = lyrics.value
-  if (!list.length) return
-  if (list.every(l => l.time >= 999999)) { currentLine.value = -1; return }
-  const adjusted = now + offsetSeconds()
-  if (adjusted < 0.1) { currentLine.value = 0; return }
-  let idx = 0
-  for (let i = 0; i < list.length; i++) { if (list[i].time <= adjusted) idx = i }
-  currentLine.value = idx
-}, { flush: 'post' })
-
 watch(() => currentLine.value, () => {
   scrollToCenter()
 }, { flush: 'post' })
@@ -371,9 +379,14 @@ watch(() => playerStore.currentSong, () => {
 // 点击歌词正常跳转
 // ==============================================
 function clickToJump(time) {
-  if (!time || time <= 0) return
-  if (time > playerStore.duration) return
-  playerStore.seekTo(time)
+  if (!Number.isFinite(time) || time < 0 || time >= 999999 || time > playerStore.duration) return
+  const position = Math.max(0, Math.min(playerStore.duration, time - effectiveOffset.value))
+  playerStore.seekTo(position)
+}
+
+function setLyricAtPlayhead(line) {
+  if (currentSong.value.path !== playerStore.currentSong?.path) return
+  calibrateLine(currentSong.value.path, line, playerStore.currentTime + effectiveOffset.value)
 }
 
 const onProgressChange = (e) => {
@@ -458,7 +471,7 @@ function foldStyle(key) {
   return {
     transform: `translateY(${f.y}px) scale(${f.s})`,
     opacity: '0',
-    transition: 'transform 0.9s cubic-bezier(0.55,0,0.85,0.4), opacity 0.85s ease',
+    transition: 'transform 0.34s cubic-bezier(0.55,0,0.85,0.4), opacity 0.32s ease',
     transitionDelay: `${f.d}s`,
   }
 }
@@ -480,6 +493,43 @@ function onTransitionDone() {
 </script>
 
 <style scoped>
+.detail-actions-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: #0007;
+}
+.lyric-tools {
+  position: absolute;
+  z-index: 6;
+  inset: 8px 8px auto auto;
+}
+.lyric-tools > button { margin-inline-start: auto; display: flex; }
+.lyric-tools-panel {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto auto;
+  box-sizing: border-box;
+  inline-size: min(236px, calc(100vw - 48px));
+  padding: 10px;
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+}
+.lyric-tools-panel small { font-size: 11px; line-height: 1.4; color: var(--text-secondary, var(--text-primary)); }
+.lyric-offset { display: flex; align-items: center; gap: 5px; }
+.lyric-offset output { flex: 1; text-align: center; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lyrics-container .lyric-align-btn {
+  position: absolute;
+  inset: 50% 4px auto auto;
+  translate: 0 -50%;
+  opacity: 0;
+  inline-size: 22px;
+  block-size: 22px;
+  min-block-size: 22px;
+}
+.lyrics-container p:is(:hover, :focus-within, .active) .lyric-align-btn { opacity: 1; }
 .theme-white {
   --bg: #fff;
   --text: #000;
@@ -506,6 +556,7 @@ function onTransitionDone() {
 }
 
 .song-detail {
+  --border: var(--border-color);
   width: 100%;
   height: 100%;
   padding: 0;
@@ -1023,6 +1074,7 @@ function onTransitionDone() {
   position: absolute;
   inset: -2px;
   pointer-events: none;
+  z-index: 1;
   background:
     linear-gradient(to right, var(--border) 18px, transparent 0) left top / 100% 2px no-repeat,
     linear-gradient(to bottom, var(--border) 18px, transparent 0) left top / 2px 100% no-repeat,
@@ -1064,22 +1116,21 @@ function onTransitionDone() {
   transition: var(--motion-btn-hover);
   opacity: 0.5;
   cursor: pointer;
-  transform: scale(0.95);
   position: relative;
+  isolation: isolate;
   overflow: visible;
   white-space: pre-line;
 }
 
-/* ---------- 反色背景 ::before — scaleX 从中心扩散 ---------- */
+/* ---------- 反色背景 ::before — 从中心裁切显露 ---------- */
 .lyrics-container p::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   background: var(--btn-hover-bg);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 0.28s var(--motion-easing-enter);
+  clip-path: inset(0 50%);
+  transition: clip-path 0.28s var(--motion-easing-enter);
 }
 
 /* ---------- 取景框四角 + 顶边刻度 ::after ---------- */
@@ -1089,8 +1140,7 @@ function onTransitionDone() {
   inset: -4px;
   pointer-events: none;
   opacity: 0;
-  transform: scale(0.8);
-  transition: opacity var(--motion-duration-normal), transform 0.28s var(--motion-easing-enter);
+  transition: opacity var(--motion-duration-normal);
   background:
     /* top-left L */
     linear-gradient(to right, var(--border) 10px, transparent 0) 0 0 / 100% 2px no-repeat,
@@ -1145,18 +1195,16 @@ function onTransitionDone() {
   font-size: calc(var(--lyric-font-size, 14px) + 1px);
   font-weight: 600;
   color: var(--btn-hover-text);
-  transform: scale(1.02);
 }
 
 /* 背景从中心扩散到位 */
 .lyrics-container p.active::before {
-  transform: scaleX(1);
+  clip-path: inset(0);
 }
 
 /* 四角取景框滑入定位 */
 .lyrics-container p.active::after {
   opacity: 1;
-  transform: scale(1);
 }
 
 /* 左右消逝线显现 + 随进度收缩 */
@@ -1194,38 +1242,38 @@ function onTransitionDone() {
   }
 }
 
-/* 注：Ornate 的页面装饰已废弃。ornate 现仅表示「更慢的动效节奏」+「界面几何重构」转场（见 SpectrumTransition.vue）。 */
+/* 华丽主题装饰与动效。 */
 
-/* ═══ Motion System：Ambient + 局部 Hover 响应（仅「华丽」动画方案生效）═══
-   仅 html[data-motion="ornate"] 下挂载；classic 保持原生动效。
+/* ═══ Ornate Theme：Ambient + 局部 Hover 响应═══
+   仅 html[data-theme^="ornate-"] 下挂载；动画节奏由当前 motion token 控制。
    约束：绝对定位伪元素 + transform / opacity / background-*；pointer-events: none（不改布局、不影响功能）。 */
 
 /* Core：播放中封面极轻微「活着」 */
-html[data-motion="ornate"][data-motion-mode="playing"] .album-cover {
+html[data-theme^="ornate-"][data-motion-mode="playing"] .album-cover {
   animation: mt-cover-live var(--motion-time-ambient) var(--motion-easing-ease-out) infinite;
 }
 /* 进度：红色填充 + 蝙蝠播放头（替代圆点） */
-html[data-motion="ornate"] .progress-fill { position: relative; background: #c0392b; }
-html[data-motion="ornate"] .progress-fill::after {
+html[data-theme^="ornate-"] .progress-fill { position: relative; background: var(--progress-fill); }
+html[data-theme^="ornate-"] .progress-fill::after {
   content: '';
   position: absolute; right: -7px; top: 50%;
   width: 16px; height: 16px;
   transform: translateY(-50%);
-  background: #c0392b;
+  background: var(--progress-fill);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' transform='rotate(90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") center / contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' transform='rotate(90 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") center / contain no-repeat;
   pointer-events: none;
 }
-html[data-motion="ornate"][data-motion-mode="playing"] .progress-fill::after {
+html[data-theme^="ornate-"][data-motion-mode="playing"] .progress-fill::after {
   animation: mt-node-pulse var(--motion-time-ambient) ease-in-out infinite;
 }
 
 /* 封面 hover：略微放大 */
 /* 封面 hover：略微放大（需带 .entered，否则会被下方 .entered .album-cover{transform:scale(1)} 覆盖） */
-html[data-motion="ornate"] .entered .album-cover:hover { transform: scale(1.03); }
+html[data-theme^="ornate-"] .entered .album-cover:hover { transform: scale(1.03); }
 
 /* 歌曲信息左侧：藤蔓纹样（替代 classic 光秃竖线），保留自上而下生长入场 */
-html[data-motion="ornate"] .detail-header::before {
+html[data-theme^="ornate-"] .detail-header::before {
   width: 8px;
   background: var(--border);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 96' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 2 C6 14 18 24 12 38 C6 52 18 62 12 76 C9 83 10 90 12 94'/%3E%3Cpath d='M12 20 C8 18 6 14 6 10'/%3E%3Cpath d='M12 20 C16 18 18 14 18 10'/%3E%3Cpath d='M12 56 C8 54 6 50 6 46'/%3E%3Cpath d='M12 56 C16 54 18 50 18 46'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
@@ -1235,7 +1283,7 @@ html[data-motion="ornate"] .detail-header::before {
 /* ═══ 按钮动效规范（ornate）：hover 反色 + 四条边从角向中点延展（currentColor）═══
    对齐设置页左侧按钮；后续各页面按钮沿用此规范。 */
 /* 控制按钮 */
-html[data-motion="ornate"] .control-btn::before {
+html[data-theme^="ornate-"] .control-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -1251,14 +1299,14 @@ html[data-motion="ornate"] .control-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .control-btn:hover::before {
+html[data-theme^="ornate-"] .control-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 /* 返回按钮 / 全屏歌词按钮：同一规范（补齐四边延展） */
-html[data-motion="ornate"] .back-btn,
-html[data-motion="ornate"] .lyrics-fullscreen-btn { position: relative; }
-html[data-motion="ornate"] .back-btn::before,
-html[data-motion="ornate"] .lyrics-fullscreen-btn::before {
+html[data-theme^="ornate-"] .back-btn,
+html[data-theme^="ornate-"] .lyrics-fullscreen-btn { position: relative; }
+html[data-theme^="ornate-"] .back-btn::before,
+html[data-theme^="ornate-"] .lyrics-fullscreen-btn::before {
   content: '';
   position: absolute; inset: 1px;
   pointer-events: none;
@@ -1274,13 +1322,13 @@ html[data-motion="ornate"] .lyrics-fullscreen-btn::before {
   background-size: 0 2px, 0 2px, 0 2px, 0 2px, 2px 0, 2px 0, 2px 0, 2px 0;
   transition: background-size var(--motion-time-interaction) var(--motion-easing-standard);
 }
-html[data-motion="ornate"] .back-btn:hover::before,
-html[data-motion="ornate"] .lyrics-fullscreen-btn:hover::before {
+html[data-theme^="ornate-"] .back-btn:hover::before,
+html[data-theme^="ornate-"] .lyrics-fullscreen-btn:hover::before {
   background-size: 45% 2px, 45% 2px, 45% 2px, 45% 2px, 2px 45%, 2px 45%, 2px 45%, 2px 45%;
 }
 
 /* 封面 —— 四角蝙蝠剪影（按角位斜 45° 朝外，闪烁明暗） */
-html[data-motion="ornate"] .album-cover::after {
+html[data-theme^="ornate-"] .album-cover::after {
   content: '';
   position: absolute; inset: 0;
   z-index: 2;
@@ -1297,18 +1345,17 @@ html[data-motion="ornate"] .album-cover::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(225 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") left bottom / 20px 20px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 20px 20px no-repeat;
   opacity: 0.7;
-  animation: sd-bat 5s ease-in-out infinite;
 }
 @keyframes sd-bat {
   0%, 100% { opacity: 0.7;  background-color: var(--border); }
   20%      { opacity: 0.18; background-color: var(--border); }
-  40%      { opacity: 0.85; background-color: #c0392b; }
+  40%      { opacity: 0.85; background-color: var(--ornate-gilt); }
   62%      { opacity: 0.25; background-color: var(--border); }
-  82%      { opacity: 0.9;  background-color: #c0392b; }
+  82%      { opacity: 0.9;  background-color: var(--ornate-gilt); }
 }
 
 /* 歌词区四角：蝙蝠剪影（替代 classic 四角短线取景框），闪烁 + 偶发变红 */
-html[data-motion="ornate"] .lyrics-frame::after {
+html[data-theme^="ornate-"] .lyrics-frame::after {
   inset: 0;
   background: var(--border);
   -webkit-mask:
@@ -1322,14 +1369,13 @@ html[data-motion="ornate"] .lyrics-frame::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(225 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") left bottom / 18px 18px no-repeat,
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath transform='rotate(135 12 12)' d='M12 3C11 5 9 6 7 6 5 6 3 5 2 4 3 7 4 10 7 11 5 12 3 12 1 11 3 14 6 16 10 16L11 10 12 10 13 10 14 16C18 16 21 14 23 11 21 12 19 12 17 11 20 10 21 7 22 4 21 5 19 6 17 6 15 6 13 5 12 3Z'/%3E%3C/svg%3E") right bottom / 18px 18px no-repeat;
   opacity: 0.6;
-  animation: sd-bat 5s ease-in-out infinite;
 }
 
 /* Hover：歌词行局部聚焦（无位移） */
-html[data-motion="ornate"] .lyrics-container p:not(.active):hover { opacity: 0.75; }
+html[data-theme^="ornate-"] .lyrics-container p:not(.active):hover { opacity: 0.75; }
 
 /* 常驻：封面蕾丝边（四边短线），缓慢流动（Lolita 装帧） */
-html[data-motion="ornate"] .album-cover::before {
+html[data-theme^="ornate-"] .album-cover::before {
   content: '';
   position: absolute; inset: 3px;
   z-index: 2;
@@ -1343,7 +1389,6 @@ html[data-motion="ornate"] .album-cover::before {
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%;
   background-position: 0 0, 0 100%, 0 0, 100% 0;
   opacity: 0.55;
-  animation: sd-lace 8s linear infinite;
 }
 @keyframes sd-lace {
   0%   { background-position: 0 0, 0 100%, 0 0, 100% 0; }
@@ -1351,39 +1396,76 @@ html[data-motion="ornate"] .album-cover::before {
 }
 
 /* 按钮 hover：ornate 下更克制（覆盖 classic 的 scale(1.05)） */
-html[data-motion="ornate"] .control-btn:hover { transform: scale(1.02); }
+html[data-theme^="ornate-"] .control-btn:hover { transform: scale(1.02); }
 
 /* ═══ 加载动画（华丽 / 夸张 / 优雅，仅 ornate）═══
    封面绽放 → 蕾丝生长 → 蝙蝠点亮（与蕾丝同步）。 */
-html[data-motion="ornate"] .album-cover {
+html[data-theme^="ornate-"] .album-cover {
   transform: scale(0.6);
   transition: opacity 0.5s var(--motion-easing-standard),
               transform 1.15s cubic-bezier(0.34, 1.8, 0.64, 1);
 }
-html[data-motion="ornate"] .entered .album-cover { transform: scale(1); }
+html[data-theme^="ornate-"] .entered .album-cover { transform: scale(1); }
 
 /* 蕾丝边：沿四边生长 + 淡入 */
-html[data-motion="ornate"] .album-cover::before {
+html[data-theme^="ornate-"] .album-cover::before {
   opacity: 0;
   background-size: 0 3px, 0 3px, 3px 0, 3px 0;
   transition: opacity 0.9s var(--motion-easing-standard) 0.3s,
               background-size 1.15s var(--motion-easing-enter);
 }
-html[data-motion="ornate"] .entered .album-cover::before {
+html[data-theme^="ornate-"] .entered .album-cover::before {
   opacity: 0.55;
   background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%;
 }
 /* 蝙蝠：点亮（缩放 + 淡入，与蕾丝同步）+ 闪烁 */
-html[data-motion="ornate"] .album-cover::after {
+html[data-theme^="ornate-"] .album-cover::after {
   opacity: 0;
   transform: scale(0.6);
   transition: opacity 0.8s var(--motion-easing-standard) 0.4s,
               transform 0.8s cubic-bezier(0.34, 1.4, 0.64, 1) 0.4s;
 }
-html[data-motion="ornate"] .entered .album-cover::after {
+html[data-theme^="ornate-"] .entered .album-cover::after {
   opacity: 0.7;
   transform: scale(1);
-  animation: mt-flicker 1.1s var(--motion-easing-standard) 0.4s both, sd-bat 5s ease-in-out 1.5s infinite;
+  animation: mt-flicker 1.1s var(--motion-easing-standard) 0.4s both;
+}
+
+/* 双线画框替换封面四角剪影，保留原封面的边界与点击区域。 */
+html[data-theme^="ornate-"] .album-cover::after {
+  inset: 7px;
+  -webkit-mask: none;
+  mask: none;
+  background: transparent;
+  border: 3px double color-mix(in srgb, var(--ornate-gilt) 65%, var(--border-color));
+  animation: none;
+}
+
+.album-cover:focus-visible {
+  outline: 2px solid var(--border-color);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme^="ornate-"] .entered .album-cover:is(:hover, :focus-visible)::after {
+    animation: sd-ornate-frame 650ms var(--motion-easing-enter);
+  }
+
+  html[data-theme^="endfield-"] .album-cover:is(:hover, :focus-visible) img {
+    animation: sd-field-cover-scan 260ms var(--motion-easing-enter);
+  }
+}
+
+@keyframes sd-ornate-frame {
+  0% { opacity: 0.35; scale: 0.95; }
+  44% { opacity: 1; scale: 1.025; }
+  100% { opacity: 0.7; scale: 1; }
+}
+
+@keyframes sd-field-cover-scan {
+  0% { clip-path: inset(3% 0 3% 0); translate: 0 -3px; }
+  70% { clip-path: inset(0); translate: 0 1px; }
+  100% { clip-path: inset(0); translate: 0 0; }
 }
 </style>
 
@@ -1442,23 +1524,22 @@ html[data-motion="ornate"] .entered .album-cover::after {
 .lyrics-fullscreen-container p {
   font-size: 20px; line-height: 1.5; margin: 0;
   text-align: center; padding: 8px 64px;
-  transition: all var(--motion-duration-slow); opacity: 0.35;
+  transition: opacity var(--motion-duration-slow), color var(--motion-duration-slow); opacity: 0.35;
   cursor: pointer; position: relative;
-  transform: scale(0.95); white-space: pre-line;
+  isolation: isolate; white-space: pre-line;
 }
 .lyrics-fullscreen-container p:hover { opacity: 0.7; }
 
 /* 当前行 — 1:1 复刻详情页 */
 .lyrics-fullscreen-container p.active {
   opacity: 1; font-weight: 700; font-size: 24px;
-  transform: scale(1); color: var(--btn-hover-text);
+  color: var(--btn-hover-text);
 }
 .lyrics-fullscreen-container p.active::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
   background: var(--btn-hover-bg);
-  transform: scaleX(var(--lyric-progress, 0));
-  transform-origin: left;
-  transition: transform var(--motion-duration-instant) var(--motion-easing-linear);
+  clip-path: inset(0 calc((1 - var(--lyric-progress, 0)) * 100%) 0 0);
+  transition: clip-path var(--motion-duration-instant) var(--motion-easing-linear);
 }
 
 .lyrics-fullscreen-container .empty-lyrics {

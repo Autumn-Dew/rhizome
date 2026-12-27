@@ -45,16 +45,24 @@ function fmtArg(a) {
  */
 function createLogger(logDir) {
   let stream = null
-  let filePath = ''
+  const filePath = path.join(logDir, `rhizome-${todayStamp()}.log`)
   // 默认关闭：日志落盘由渲染进程「调试日志」开关（设置页 → 系统选项）控制。
   // 关闭时 write() 直接返回，终端 console 输出不受影响。
   let enabled = false
-  try {
-    fs.mkdirSync(logDir, { recursive: true })
-    filePath = path.join(logDir, `rhizome-${todayStamp()}.log`)
-    stream = fs.createWriteStream(filePath, { flags: 'a' })
-  } catch {
-    // 日志不可用则静默降级（filePath 为空）
+  function openStream() {
+    try {
+      fs.mkdirSync(logDir, { recursive: true })
+      const opened = fs.createWriteStream(filePath, { flags: 'a' })
+      opened.on('error', () => {
+        if (stream === opened) {
+          stream = null
+          enabled = false
+        }
+      })
+      stream = opened
+    } catch {
+      enabled = false
+    }
   }
 
   const orig = {
@@ -80,7 +88,10 @@ function createLogger(logDir) {
     warn: (...a) => write('WARN', a),
     error: (...a) => write('ERROR', a),
     /** 日志落盘开关（默认关闭）。关闭时仍走 hookConsole 的终端输出 */
-    setEnabled(v) { enabled = !!v },
+    setEnabled(v) {
+      enabled = !!v
+      if (enabled && !stream) openStream()
+    },
     isEnabled() { return enabled },
     /** 覆盖 main 侧 console：终端原样输出 + 落盘（用原始方法避免递归） */
     hookConsole() {
@@ -90,7 +101,9 @@ function createLogger(logDir) {
       console.error = (...a) => { orig.error(...a); write('ERROR', a) }
     },
     close() {
-      try { if (stream) stream.end() } catch { /* ignore */ }
+      try { stream?.end() } catch { /* ignore */ }
+      stream = null
+      enabled = false
     },
   }
 }

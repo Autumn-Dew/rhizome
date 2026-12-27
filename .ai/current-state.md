@@ -1,27 +1,27 @@
-# Rhizome Current State
+# Rhizome 当前状态
 
-- 更新时间：2026-09-08
-- 当前 Phase：0（工程底座）——代码与文档工作完成，待用户手工冒烟后关闭
-- 当前 Task：无进行中；下一步 = 用户按 docs/smoke-checklist.md 手工冒烟 → Phase 1 T-F04
-- 已完成：master-plan 落盘(4d07933)；vitest 底座+82测试(346b1f6)；parseLRC 迁出(5478dee)；文档体系(906b0b6)；master-plan 事实修正(follow-up commit)
-- 测试状态：npm test 全绿（81 passed + 1 todo）
-- Build 状态：vite build PASS；electron-builder PASS（Rhizome Setup 1.0.8.exe 已生成）
-- 已知问题：见 master-plan §2 与本文档"未解决风险"
-- 未解决风险：RHZ-K1（两 storage key 不在备份范围，待裁决）；webSecurity:false（Phase 5）
-- 下一 Task：Phase 1 T-F04（死通道/死 API/死依赖/死文件清理；清单含新确认的孤儿通道 get-user-music-dir）
-- 禁止事项：Phase 1 前不得动 preload 业务/webSecurity/playerStore 内部/巨型组件
+**当前版本 · 1.1.0（第二个正式版）**
 
-## 文档体系（本次 T-F03 产出）
+Rhizome 是 Windows 本地音乐播放器。当前版本的功能已接入应用，完整变更见 [1.1.0 发布说明](../.release-notes.md)。
 
-- AGENTS.md：重写扩充入库（保留原 8 条核心约束与工作流程原文；新增技术栈/目录结构/Electron 规则/测试规则/Storage 规则/Git 规则/禁止事项/AI Agent 工作流程）。
-- docs/project-overview.md：项目定位、功能列表、技术栈、命令。
-- docs/architecture.md：现状调用链、分层差距、模块行数清单、已知问题索引。
-- docs/electron.md：main/preload/preload-lyrics 职责、安全配置、桌面歌词五要素机制、托盘/快捷键/媒体键、userData/data/*.json 持久化。
-- docs/ipc.md：34 个通道全表（8 个死通道标注待 P1 清理；get-user-music-dir 为孤儿通道，master-plan 清单未列，处置需先裁决）、window.electron 38 方法面、ipc-channels.js 规划。
-- docs/smoke-checklist.md：手工冒烟清单（启动与窗口/播放核心/歌词/数据/设置五组，含预期表现）。
-- docs/decisions/ADR-001-lightweight-layering.md：轻量分层决策（无后端式架构、domain 仅纯函数）。
+| 模块 | 当前状态 |
+| --- | --- |
+| 曲库 | 支持文件和文件夹批量导入、分批加载、元数据与封面缓存，以及歌曲、专辑、艺人和文件夹浏览 |
+| 本地数据 | 首次启动迁移可识别的旧曲库和记录。支持 JSON 备份校验、恢复和失败回滚 |
+| 播放与歌词 | 支持设备选择、侧边队列、详情页与沉浸页歌词、独立桌面歌词、中线读数与可调吸附 |
+| 主题 | 经典基线加白银、终末地、舱仪三个内置主题包。支持自定义主题导入、导出和删除 |
+| 听歌记录 | 支持播放历史、统计、日记、时间线、周期智能歌单与 PNG 听歌报告 |
 
-## 与事实清单的核对说明
+## 验证与发布状态
 
-- IPC 通道实测 34 个（24 handle + 10 on），其中死通道 8 个；"~24 通道"为 handle 数量口径。
-- 播放模式常量为 5 种（list / listLoop / singleLoop / single / random），README 写"四种"系旧文案；冒烟清单按 5 种覆盖。
+- `npm test` 通过，30 个测试文件，254 项通过，1 项已有的 TODO。
+- Vite 前端构建通过。
+- Windows 开发验证已覆盖桌面歌词拖动、单轴／双轴吸附、关闭吸附和位置保存。已在 Electron 中核对吸附控件和拖动提示的显示尺寸。
+- 内置说明书复用播放队列的右侧抽屉。已核对尺寸、遮罩和入场动画，并验证章节切换、关闭与焦点恢复。
+- 1.1.0 的 Windows x64 NSIS 安装包已生成。已验证打包版可以启动、打开说明书，并实际播放 MP3、FLAC 和 WAV。完整检查项见[手工冒烟清单](../docs/smoke-checklist.md)。
+
+## 维护入口
+
+- [项目概览](../docs/project-overview.md)记录当前架构入口和开发命令。
+- [主题编写规范](../docs/theme-packs/authoring.md)记录主题包格式、CSS 作用域和验收要求。
+- [重构总纲](../docs/refactoring/master-plan.md)保留原始审计和重构阶段规划。

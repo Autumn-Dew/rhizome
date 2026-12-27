@@ -9,10 +9,11 @@
 |---|---|---|---|
 | select-audio-files | selectAudioFiles | 文件选择对话框（多选，按 AUDIO_EXTENSIONS 过滤，含无损/有损分组） | 存活 |
 | select-audio-folder | selectAudioFolder | 文件夹选择 + 递归扫描音频文件，返回 {dirPath, dirName, files} | 存活 |
-| load-music-paths | loadMusicPaths | 读 music-paths.json | 存活 |
-| save-music-paths | saveMusicPaths | 写 music-paths.json | 存活 |
-| load-music-folders | loadMusicFolders | 读 music-folders.json | 存活 |
-| save-music-folders | saveMusicFolders | 写 music-folders.json | 存活 |
+| load-music-paths | loadMusicPaths | 读 music-paths.json，缺失时返回空列表，读取或校验失败时拒绝 | 存活 |
+| save-music-paths | saveMusicPaths | 校验原文件后替换 music-paths.json | 存活 |
+| load-music-folders | loadMusicFolders | 读 music-folders.json，缺失时返回空列表，读取或校验失败时拒绝 | 存活 |
+| save-music-folders | saveMusicFolders | 校验原文件后替换 music-folders.json | 存活 |
+| save-music-library | saveMusicLibrary | 同批保存路径和文件夹，替换失败时回滚 | 存活 |
 | backup-data | backupData | 备份：保存对话框 + 写 {paths, folders, playlists, time} | 存活 |
 | restore-data | restoreData | 恢复：选备份文件，写回 paths/folders JSON，playlists 返回渲染层写 localStorage | 存活 |
 | save-report-file | saveReportFile | 报告 PNG（base64）落盘 | 存活 |
@@ -22,7 +23,8 @@
 | set-auto-launch | setAutoLaunch | 写开机自启（app.setLoginItemSettings） | 存活 |
 | clear-all-data | clearAllData | 删除 music-paths.json / music-folders.json | 存活 |
 | update-global-shortcuts | updateGlobalShortcuts | 按用户配置重注册全局快捷键（含双注册 bug，P1 修复） | 存活 |
-| get-desktop-lyrics-lock | getDesktopLyricsLock | 读歌词锁定状态（内存优先，lock 文件回退） | 存活 |
+| get-desktop-lyrics-lock | getDesktopLyricsLock | 读歌词锁定状态，文件缺失时可保存渲染层传入的旧设置 | 存活 |
+| get-desktop-lyrics-position | getDesktopLyricsPosition | 读取歌词窗口中心相对当前显示器中线的逻辑像素偏移 | 存活 |
 | get-user-music-dir | （未暴露） | 返回 ~/Music 路径 | 孤儿（master-plan 死通道清单未列，处置需先裁决） |
 | getAudioCover | （无） | 内嵌+侧车封面提取 | 死（P1） |
 | find-sidecar-cover | findSidecarCover | 侧车封面查询（方法暴露但渲染层零引用） | 死（P1） |
@@ -43,6 +45,7 @@
 | show-desktop-lyrics | showDesktopLyrics | 创建/显示歌词窗口 | 存活 |
 | hide-desktop-lyrics | hideDesktopLyrics | 隐藏歌词窗口 | 存活 |
 | set-desktop-lyrics-lock | setDesktopLyricsLock | 锁定/解锁（鼠标穿透 + lock 文件 + 通知歌词窗口） | 存活 |
+| set-desktop-lyrics-snap-distance | setDesktopLyricsSnapDistance | 更新主进程的中线吸附距离 | 存活 |
 | update-desktop-lyrics | updateDesktopLyrics | 推送当前行歌词数据（行切换/状态切换时） | 存活 |
 | desktop-lyrics-ready | desktopLyricsReady（preload-lyrics.js） | 歌词窗口加载完成握手 | 存活 |
 | app-quit | appQuit | 退出应用（渲染层零引用） | 死（P1） |
@@ -62,6 +65,8 @@
 | action-chain-execute (0-4) | Alt+1~5 | MainLayout → useActionChain | 存活 |
 | desktop-lyrics-update | main（转发主窗口推送） | DesktopLyrics.vue | 存活 |
 | desktop-lyrics-lock-changed | main（锁定变化/握手补发） | DesktopLyrics.vue | 存活 |
+| desktop-lyrics-position-changed | main（拖动或定位） | 设置页 | 存活 |
+| desktop-lyrics-guide-position | main（拖动预览） | 定位辅助层专用 preload | 存活 |
 
 ## 四、preload 暴露的 window.electron 方法面（38 个）
 

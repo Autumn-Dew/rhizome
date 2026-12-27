@@ -12,12 +12,15 @@
 export const K_PLAY_MODE         = 'rhizome-play-mode'
 export const K_VOLUME             = 'rhizome-volume'
 export const K_THEME              = 'rhizome-theme'
+export const K_CUSTOM_THEME_PACKS = 'rhizome-custom-theme-packs'
+export const K_HIDDEN_THEME_STYLES = 'rhizome-hidden-theme-styles'
 export const K_MOTION             = 'rhizome-motion'
 export const K_LYRIC_SIZE         = 'rhizome-lyric-size'
 export const K_LYRIC_ALIGN        = 'rhizome-lyric-align'
 export const K_DESKTOP_LYRICS_VIS = 'rhizome-desktop-lyrics-visible'
 export const K_DESKTOP_LYRICS_LCK = 'rhizome-desktop-lyrics-locked'
 export const K_DESKTOP_LYRICS_BG  = 'rhizome-desktop-lyrics-bg'
+export const K_DESKTOP_LYRICS_SNAP = 'rhizome-desktop-lyrics-snap-distance'
 export const K_PLAYER_STATE       = 'rhizome-player-state'
 export const K_SHORTCUTS          = 'rhizome-shortcuts'
 export const K_ACTION_CHAINS      = 'rhizome-action-chains'
@@ -29,6 +32,9 @@ export const K_WEEKLY_PLAYLISTS   = 'rhizome-weekly-playlists'
 export const K_WEEKLY_ENABLED     = 'rhizome-weekly-playlists-enabled'
 export const K_DELETE_CONFIRM     = 'rhizome-delete-confirm'
 export const K_LYRIC_OFFSET      = 'rhizome-lyric-offset'
+export const K_TRACK_LYRICS       = 'rhizome-track-lyrics'
+export const K_LIBRARY_RELOCATION = 'rhizome-library-relocation'
+export const K_LISTENING_TIME     = 'rhizome-listening-time'
 export const K_SONG_CACHE        = 'rhizome-song-cache'
 export const K_REPORT_GENERATED  = 'rhizome-report-generated'
 export const K_SOUND_ENABLED     = 'rhizome-sound-enabled'
@@ -54,11 +60,14 @@ export const ALL_STORAGE_KEYS = [
   K_PLAY_MODE,
   K_VOLUME,
   K_THEME,
+  K_CUSTOM_THEME_PACKS,
+  K_HIDDEN_THEME_STYLES,
   K_MOTION,
   K_LYRIC_SIZE,
   K_LYRIC_ALIGN,
   K_DESKTOP_LYRICS_VIS,
   K_DESKTOP_LYRICS_LCK,
+  K_DESKTOP_LYRICS_SNAP,
   K_PLAYER_STATE,
   K_SHORTCUTS,
   K_ACTION_CHAINS,
@@ -69,6 +78,9 @@ export const ALL_STORAGE_KEYS = [
   K_WEEKLY_ENABLED,
   K_DELETE_CONFIRM,
   K_LYRIC_OFFSET,
+  K_TRACK_LYRICS,
+  K_LIBRARY_RELOCATION,
+  K_LISTENING_TIME,
   K_SONG_CACHE,
   K_REPORT_GENERATED,
   K_SOUND_ENABLED,

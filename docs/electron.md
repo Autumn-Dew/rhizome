@@ -55,6 +55,8 @@
 
 **位置持久化**：窗口 `moved` 事件写 desktop-lyrics-pos.json；启动时恢复，无文件则默认水平居中、y=45。
 
+**定位辅助线**：手动拖动歌词窗口时，独立透明层显示目标显示器的两条中线、中心点和歌词窗口中心的偏移。进入吸附距离的中线高亮，松手按轴对齐并保存最终坐标。默认距离为 12 个逻辑像素，详细配置可调到 0～64，0 表示关闭吸附。辅助层穿透鼠标，移动完成、锁定或隐藏时收起。
+
 **可见性**：显隐由 MainLayout 经 `show-desktop-lyrics` / `hide-desktop-lyrics` 控制，开关状态存 localStorage（K_DESKTOP_LYRICS_VIS / K_DESKTOP_LYRICS_LCK）。
 
 ## 托盘 / 快捷键 / 媒体键（数据流）
